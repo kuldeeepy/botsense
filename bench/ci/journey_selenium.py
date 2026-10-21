@@ -41,12 +41,15 @@ def shop(driver, tag):
     time.sleep(5)
     add_btn = WebDriverWait(driver, 20).until(
         EC.element_to_be_clickable((By.CSS_SELECTOR, 'form[action*="/cart/add"] [type=submit]')))
+    print('step: add to cart', flush=True)
     human_click(driver, add_btn)
     time.sleep(3)
     driver.get(f'{STORE}/cart?bench={tag}')
     time.sleep(5)
+    # The theme also has a hidden checkout button in the cart drawer; use the visible one on the cart page.
     checkout_btn = WebDriverWait(driver, 20).until(
-        EC.element_to_be_clickable((By.CSS_SELECTOR, '[name=checkout]')))
+        lambda d: next((b for b in d.find_elements(By.CSS_SELECTOR, '[name=checkout]') if b.is_displayed() and b.is_enabled()), False))
+    print('step: checkout', flush=True)
     human_click(driver, checkout_btn)
     time.sleep(8)
 

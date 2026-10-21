@@ -81,14 +81,19 @@ func main() {
 	}
 	store.log = f
 	store.reload(filepath.Join(dataDir, "sessions.jsonl"))
+	loadShops(dataDir)
 	go store.janitor()
 	go refreshLists()
 
 	// Internal plain-HTTP listener for Shopify webhooks and the app proxy (Caddy forwards to it).
 	go func() {
 		mux := http.NewServeMux()
+		mux.HandleFunc("/wh/compliance", handleCompliance)
 		mux.HandleFunc("/wh/", handleWebhook)
 		mux.HandleFunc("/proxy/", handleProxy)
+		mux.HandleFunc("/app/api/summary", handleAppSummary)
+		mux.HandleFunc("/app/api/settings", handleAppSettings)
+		mux.HandleFunc("/app/", handleAppHome)
 		// Debug views are only reachable on the box itself (bench uses an SSH tunnel).
 		mux.HandleFunc("/debug/sessions", handleDebug)
 		mux.HandleFunc("/debug/checkouts", func(w http.ResponseWriter, r *http.Request) {
@@ -108,6 +113,7 @@ func main() {
 	mux.HandleFunc("/b", cors(limit("b", 600, handleBehavior)))
 	mux.HandleFunc("/bn", cors(limit("bn", 300, handleBuyNow)))
 	mux.HandleFunc("/t/", handleTrap)
+	mux.HandleFunc("/healthz", handleHealthz)
 	mux.HandleFunc("/robots.txt", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "User-agent: *\nDisallow: /\n") })
 	mux.HandleFunc("/fp", func(w http.ResponseWriter, r *http.Request) {
 		fc := connFrom(r)
@@ -387,7 +393,7 @@ type checkoutLog struct {
 	At      time.Time `json:"at"`
 	Topic   string    `json:"topic"`
 	ID      any       `json:"id"`
-	Email   string    `json:"email"`
+	Shop    string    `json:"shop"`
 	Token   string    `json:"token"`
 	Valid   bool      `json:"token_valid"`
 	SID     string    `json:"sid"`
@@ -408,7 +414,6 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	var p struct {
 		ID             any    `json:"id"`
-		Email          string `json:"email"`
 		Tags           string `json:"tags"`
 		LandingSite    string `json:"landing_site"`
 		CartToken      string `json:"cart_token"`
@@ -422,8 +427,8 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
 		} `json:"note_attributes"`
 	}
 	json.Unmarshal(body, &p)
-	os.WriteFile(filepath.Join(envOr("BS_DATA", "."), "last-"+strings.ReplaceAll(r.Header.Get("X-Shopify-Topic"), "/", "-")+".json"), body, 0o640)
-	cl := checkoutLog{At: time.Now(), Topic: r.Header.Get("X-Shopify-Topic"), ID: p.ID, Email: p.Email}
+	shopDomain := r.Header.Get("X-Shopify-Shop-Domain")
+	cl := checkoutLog{At: time.Now(), Topic: r.Header.Get("X-Shopify-Topic"), ID: p.ID, Shop: shopDomain}
 	for _, a := range p.NoteAttributes {
 		if a.Name == "_bs" {
 			cl.Token, _ = a.Value.(string)
@@ -434,7 +439,7 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
 			cl.Token = strings.TrimPrefix(t, "bs-")
 		}
 	}
-	if sid, ok := verifyToken(cl.Token, r.Header.Get("X-Shopify-Shop-Domain")); ok {
+	if sid, ok := verifyToken(cl.Token, shopDomain); ok {
 		cl.Valid, cl.SID = true, sid
 		if s := store.get(sid); s != nil {
 			cl.Score, cl.Verdict, cl.Reasons = checkoutScore(s)
@@ -475,6 +480,9 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	cl.CartToken = p.CartToken
+	if gid := resourceGID(cl.Topic, cl.ID); gid != "" && (cl.Verdict == "bot" || cl.Verdict == "suspect") {
+		go tagResource(cl.Shop, gid, cl.Verdict) // async, never blocks the webhook response
+	}
 	b, _ := json.Marshal(cl)
 	store.mu.Lock()
 	store.log.Write(append([]byte(`{"checkout":`), append(b, '}', '\n')...))
@@ -579,6 +587,13 @@ func (st *Store) persist(s *Session) {
 
 // Sessions live in memory for 2h; the JSONL file keeps the history for analysis.
 func (st *Store) janitor() {
+	// Daily: drop anything older than 30 days from disk (IPs are personal data; the privacy policy promises 30 days).
+	go func() {
+		for ; ; time.Sleep(24 * time.Hour) {
+			cut := time.Now().AddDate(0, 0, -30)
+			rewriteSessionsFile(func(s *Session) bool { return s.Created.Before(cut) }, func(c checkoutLog) bool { return c.At.Before(cut) })
+		}
+	}()
 	for range time.Tick(5 * time.Minute) {
 		cut := time.Now().Add(-2 * time.Hour)
 		st.mu.Lock()

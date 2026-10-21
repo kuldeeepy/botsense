@@ -44,6 +44,7 @@ func uaInfo(ua string) (family, os string) {
 //   - hard proof: things no human browser produces; any one is enough for "bot".
 //   - circumstantial, in independent kinds (network, device, behaviour, reputation): each kind is capped,
 //     and "bot" needs two different kinds. A VPN, a privacy browser or assistive tech is one kind at most.
+//   - quirks: platform oddities real people have too; they raise the score but never count as a kind.
 type evidence struct {
 	hard  []string
 	kinds map[string]int
@@ -66,7 +67,12 @@ func (e *evidence) verdict() (int, string) {
 		return 100, "bot"
 	}
 	sum, strong := 0, 0
-	for _, p := range e.kinds {
+	for k, p := range e.kinds {
+		// Platform quirks (VDI graphics, multi-monitor windows, privacy noise) add up to a hint, never to proof.
+		if k == "quirk" {
+			sum += min(p, 25)
+			continue
+		}
 		if p > 50 {
 			p = 50
 		}
@@ -152,7 +158,7 @@ func pageEvidence(s *Session, trapped bool) *evidence {
 	if !s.Collected {
 		// /s itself needs JavaScript, so a missing follow-up usually means the visitor left fast.
 		if time.Since(s.Created) > 20*time.Second && !visitorCollected(s) {
-			e.add("device", 25, "no_js_followup")
+			e.add("quirk", 25, "no_js_followup")
 		}
 	} else {
 		if !s.PowOK {
@@ -180,15 +186,20 @@ func jsEvidence(s *Session, family, uaOS string, e *evidence) {
 		e.add("device", 40, "cdp_attached")
 	}
 	if softwareGL.MatchString(str(js["gl"])) {
-		if uaOS == "linux" {
-			e.add("device", 15, "software_gl")
-		} else {
-			e.add("device", 45, "software_gl_on_"+uaOS)
+		// Windows Chrome falls back to SwiftShader on blocklisted GPUs, VDI and RDP, and Linux often lacks a GPU;
+		// real Macs and iPhones never render in software.
+		switch uaOS {
+		case "apple":
+			e.add("device", 45, "software_gl_on_apple")
+		case "windows":
+			e.add("quirk", 25, "software_gl_on_windows")
+		default:
+			e.add("quirk", 15, "software_gl")
 		}
 	}
 	if v, ok := js["cs"].(bool); ok && !v {
 		// Privacy modes (Safari private browsing, Brave, Firefox) add canvas noise too: weak on its own.
-		e.add("device", 20, "canvas_noise")
+		e.add("quirk", 20, "canvas_noise")
 	}
 	if m, ok := js["m"].(map[string]any); ok {
 		if w, ok := js["w"].(map[string]any); ok {
@@ -217,16 +228,17 @@ func jsEvidence(s *Session, family, uaOS string, e *evidence) {
 		e.add("device", 30, "screen_mediaquery_mismatch")
 	}
 	if sw, sh := num(js["sw"]), num(js["sh"]); sw > 0 && sh > 0 && (num(js["ow"]) > sw+4 || num(js["oh"]) > sh+4) {
-		e.add("device", 45, "window_larger_than_screen")
+		// Automation fakes the screen size, but a window stretched across two monitors does this too.
+		e.add("quirk", 25, "window_larger_than_screen")
 	}
 	if js["ow"] != nil && num(js["ow"]) == 0 && num(js["oh"]) == 0 {
 		e.add("device", 40, "zero_outer_window")
 	}
 	if family == "chromium" && uaOS != "linux" && js["pl"] != nil && num(js["pl"]) == 0 && !strings.Contains(s.UA, "Mobile") {
-		e.add("device", 15, "no_plugins")
+		e.add("quirk", 15, "no_plugins")
 	}
 	if b(js["np"]) {
-		e.add("device", 20, "permissions_quirk")
+		e.add("quirk", 20, "permissions_quirk")
 	}
 }
 

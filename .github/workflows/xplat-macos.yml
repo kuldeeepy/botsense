@@ -1,0 +1,31 @@
+name: macOS matrix (Safari, Chrome)
+
+# Free macOS runners queue for a long time, so these run on demand instead of blocking every push.
+on:
+  workflow_dispatch: {}
+
+concurrency:
+  group: xplat-macos
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chrome, safari]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: 'pip', cache-dependency-path: 'bench/ci/requirements.txt' }
+      - run: pip install -r bench/ci/requirements.txt
+      - name: Chrome via Playwright
+        if: matrix.browser == 'chrome'
+        run: |
+          python bench/ci/journey_playwright.py "ci-macos-chrome-direct-${{ github.run_number }}" chrome
+      - name: Safari via Selenium (safaridriver)
+        if: matrix.browser == 'safari'
+        run: |
+          sudo safaridriver --enable
+          python bench/ci/journey_selenium.py "ci-macos-safari-direct-${{ github.run_number }}" safari

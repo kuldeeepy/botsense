@@ -51,6 +51,7 @@ func TestTwoKindsIsBot(t *testing.T) {
 	s := human()
 	s.SYN.OS, s.TCPMin, s.AppRTT = "linux", 0.3, []float64{60, 61, 62}
 	s.JS["ow"], s.JS["sw"] = 2000.0, 1280.0 // window larger than screen
+	s.JS["mq"] = false                       // plus a screen media-query contradiction
 	if v := verdictOf(s); v != "bot" {
 		t.Fatal(v)
 	}
@@ -111,5 +112,19 @@ func TestChallengeIsFreshEachTime(t *testing.T) {
 	b, _ := newChallenge()
 	if a == b {
 		t.Fatal("challenge repeated")
+	}
+}
+
+// A real office worker: VDI/RDP (software GL), window across two monitors, behind a corporate proxy.
+func TestCorporateRemoteDesktopUserIsNotBot(t *testing.T) {
+	s := human()
+	s.UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+	s.JS["m"].(map[string]any)["ua"], s.SYN.OS = s.UA, "windows"
+	s.JS["w"] = s.JS["m"]
+	s.JS["gl"] = "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)))"
+	s.JS["ow"], s.JS["sw"] = 3000.0, 1920.0
+	s.TCPMin, s.AppRTT = 5, []float64{60, 61, 62}
+	if v := verdictOf(s); v == "bot" {
+		t.Fatal("remote-desktop office worker labelled bot")
 	}
 }

@@ -2,7 +2,7 @@
 
 client_id = "5106b920a85e17f5bf3fc7ad48c04956"
 name = "botsense"
-application_url = "https://shopify.dev/apps/default-app-home"
+application_url = "https://bot.130-210-17-63.sslip.io/app"
 embedded = true
 
 [build]
@@ -23,16 +23,20 @@ api_version = "2026-10"
   topics = [ "customers/create" ]
   uri = "https://bot.130-210-17-63.sslip.io/wh/customers"
 
+  [[webhooks.subscriptions]]
+  compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
+  uri = "https://bot.130-210-17-63.sslip.io/wh/compliance"
+
+[auth]
+redirect_urls = [ "https://bot.130-210-17-63.sslip.io/app" ]
+
 [access.admin]
 direct_api_mode = "online"
 embedded_app_direct_api_access = true
 
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
-scopes = "read_orders,read_customers"
-
-[auth]
-redirect_urls = [ "https://shopify.dev/apps/default-app-home/api/auth" ]
+scopes = "read_orders,write_orders,read_customers,write_customers"
 
 [app_proxy]
 url = "https://bot.130-210-17-63.sslip.io/proxy"
