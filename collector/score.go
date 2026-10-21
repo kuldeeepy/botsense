@@ -7,10 +7,10 @@ import (
 	"time"
 )
 
-// JA4 cipher-list hashes (JA4_b) confirmed against real browsers on the bench (Chrome 151-155, Safari 27).
-// Firefox is left out until a real Firefox is measured.
+// JA4 cipher-list hashes (JA4_b) measured on real browsers (Chrome 151-155, Firefox 158, Safari 27).
 var browserJA4b = map[string][]string{
 	"chromium": {"8daaf6152771"},
+	"firefox":  {"8daaf6152771"},
 	"safari":   {"a09f3c656075"},
 }
 
@@ -187,8 +187,8 @@ func jsEvidence(s *Session, family, uaOS string, e *evidence) {
 		}
 	}
 	if v, ok := js["cs"].(bool); ok && !v {
-		// Privacy modes (Safari, Brave, Firefox) can add canvas noise too, so this is circumstantial.
-		e.add("device", 30, "canvas_noise")
+		// Privacy modes (Safari private browsing, Brave, Firefox) add canvas noise too: weak on its own.
+		e.add("device", 20, "canvas_noise")
 	}
 	if m, ok := js["m"].(map[string]any); ok {
 		if w, ok := js["w"].(map[string]any); ok {

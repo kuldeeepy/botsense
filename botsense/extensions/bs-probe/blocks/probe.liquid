@@ -17,9 +17,6 @@
     document.readyState === 'loading' ? addEventListener('DOMContentLoaded', load) : load();
   })();
 </script>
-{%- comment -%} Honeypot: invisible to people and screen readers; only crawlers and DOM-driven agents follow it. {%- endcomment -%}
-<a href="https://bot.130-210-17-63.sslip.io:8443/t/{{ 'now' | date: '%s' }}" rel="nofollow" tabindex="-1" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden">.</a>
-
 {% schema %}
 {
   "name": "Botsense",
