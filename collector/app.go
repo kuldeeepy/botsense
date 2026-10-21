@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +33,10 @@ var startTime = time.Now()
 type shopRec struct {
 	Token     string `json:"token"` // base64 AES-GCM(nonce||ciphertext), empty until token exchange runs
 	TagOrders bool   `json:"tag_orders"`
+	// Expiring offline tokens (required by Shopify): access token lasts 1h, refresh token 90 days.
+	Refresh        string `json:"refresh,omitempty"` // encrypted like Token
+	Expires        int64  `json:"expires,omitempty"` // unix seconds; 0 = legacy non-expiring token
+	RefreshExpires int64  `json:"refresh_expires,omitempty"`
 }
 
 var shopsDB = struct {
@@ -141,6 +146,9 @@ func offlineToken(shop string) (string, bool) {
 	if r == nil || r.Token == "" {
 		return "", false
 	}
+	if r.Expires != 0 && time.Now().Unix() > r.Expires-300 {
+		return refreshOfflineToken(shop)
+	}
 	enc, err := base64.StdEncoding.DecodeString(r.Token)
 	if err != nil {
 		return "", false
@@ -194,42 +202,18 @@ func verifySessionToken(tok string) (shop string, ok bool) {
 	return shop, true
 }
 
-// exchangeToken trades a session token for an offline access token (token exchange, no OAuth redirect).
-func exchangeToken(shop, sessionToken string) (string, error) {
-	body, _ := json.Marshal(map[string]string{
-		"client_id":            clientID,
-		"client_secret":        os.Getenv("SHOPIFY_SECRET"),
-		"grant_type":           "urn:ietf:params:oauth:grant-type:token-exchange",
-		"subject_token":        sessionToken,
-		"subject_token_type":   "urn:ietf:params:oauth:token-type:id_token",
-		"requested_token_type": "urn:shopify:params:oauth:token-type:offline-access-token",
-	})
-	resp, err := http.Post("https://"+shop+"/admin/oauth/access_token", "application/json", bytes.NewReader(body))
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
-	var out struct {
-		AccessToken string `json:"access_token"`
-	}
-	if json.Unmarshal(raw, &out) != nil || out.AccessToken == "" {
-		return "", fmt.Errorf("token exchange failed, status %d: %s", resp.StatusCode, raw)
-	}
-	return out.AccessToken, nil
-}
 
 // ensureOfflineToken runs token exchange once per shop, using whichever valid session token we have in hand.
 func ensureOfflineToken(shop, sessionToken string) {
-	if _, has := offlineToken(shop); has {
+	if r := shopGet(shop); r != nil && r.Token != "" && r.Expires != 0 && r.RefreshExpires > time.Now().Unix()+86400 {
 		return
 	}
-	tok, err := exchangeToken(shop, sessionToken)
+	ts, err := exchangeExpiringToken(shop, sessionToken)
 	if err != nil {
 		log.Printf("token exchange for %s: %v", shop, err)
 		return
 	}
-	shopSetToken(shop, tok)
+	shopSetTokens(shop, ts)
 }
 
 // ---- tagging (label only, never blocks or cancels anything) ----
@@ -237,7 +221,7 @@ func ensureOfflineToken(shop, sessionToken string) {
 // resourceGID maps a webhook topic to the Admin GraphQL node the verdict should be tagged on.
 // Checkouts aren't orders yet, so only orders/* and customers/* get a gid.
 func resourceGID(topic string, id any) string {
-	n := strings.TrimSuffix(fmt.Sprintf("%v", id), ".0")
+	n := idStr(id)
 	switch {
 	case strings.HasPrefix(topic, "orders/"):
 		return "gid://shopify/Order/" + n
@@ -249,15 +233,47 @@ func resourceGID(topic string, id any) string {
 
 // tagResource adds a botsense:<verdict> tag via Admin GraphQL. Called in a goroutine so it never
 // delays the webhook's 200. Retries once on transient failure; gives up quietly otherwise.
-func tagResource(shop, gid, verdict string) {
+// Reports whether the tag was actually added.
+func tagResource(shop, gid, verdict string) bool {
 	r := shopGet(shop)
 	if r == nil || !r.TagOrders {
-		return
+		return false
+	}
+	if activePlanFn(shop) != "pro" { // Free plan gets verdicts + dashboard only, not order/customer tagging
+		return false
 	}
 	tok, ok := offlineToken(shop)
 	if !ok {
-		return
+		return false
 	}
+	return sendTagMutation(shop, tok, gid, verdict)
+}
+
+// markTagged records a successful tagsAdd on the logged webhook entry, so the app home can say "Tagged".
+func markTagged(shop string, at time.Time, id any) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	for i := len(checkouts) - 1; i >= 0; i-- {
+		if c := &checkouts[i]; c.Shop == shop && c.At.Equal(at) && idStr(c.ID) == idStr(id) {
+			c.Tagged = true
+			// Persist so the "Tagged" status survives restarts.
+			b, _ := json.Marshal(map[string]taggedMark{"tagged": {Shop: shop, At: at, ID: idStr(id)}})
+			store.log.Write(append(b, '\n'))
+			return
+		}
+	}
+}
+
+// activePlanFn/sendTagMutation are test seams: unit tests swap these to assert tagging is gated by plan
+// without hitting the network. Production always points them at activePlan and doSendTagMutation.
+var (
+	activePlanFn    = activePlan
+	sendTagMutation = doSendTagMutation
+)
+
+// doSendTagMutation adds a botsense:<verdict> tag via Admin GraphQL. Retries once on transient failure;
+// gives up quietly otherwise.
+func doSendTagMutation(shop, tok, gid, verdict string) bool {
 	q := fmt.Sprintf(`mutation { tagsAdd(id: %q, tags: [%q]) { userErrors { message } } }`, gid, "botsense:"+verdict)
 	body, _ := json.Marshal(map[string]string{"query": q})
 	var lastErr error
@@ -279,7 +295,7 @@ func tagResource(shop, gid, verdict string) {
 			json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&out)
 			resp.Body.Close()
 			if resp.StatusCode < 300 && len(out.Errors) == 0 && len(out.Data.TagsAdd.UserErrors) == 0 {
-				return
+				return true
 			}
 			lastErr = fmt.Errorf("status %d errors %v %v", resp.StatusCode, out.Errors, out.Data.TagsAdd.UserErrors)
 		} else {
@@ -288,6 +304,7 @@ func tagResource(shop, gid, verdict string) {
 		time.Sleep(500 * time.Millisecond)
 	}
 	log.Printf("tagResource %s %s: %v", shop, gid, lastErr)
+	return false
 }
 
 // ---- app home ----
@@ -298,46 +315,49 @@ func activateEmbedURL(shop string) string {
 }
 
 // reasonSentence turns a score reason code into a plain-English sentence for merchants.
+// Plain words for store owners; most aren't technical.
 var reasonSentences = map[string]string{
-	"no_interaction_before_checkout": "Reached checkout without a single click, tap or key press",
-	"no_browser_token":               "Checked out without ever loading the storefront page",
-	"webdriver":                      "Browser reported itself as automated (webdriver)",
-	"cdp_attached":                   "A remote debugging tool was attached to the browser",
-	"ua_headless":                    "Browser identified itself as headless Chrome",
-	"dead_center_mouse_click":        "Clicks landed exactly in the centre of their target, which real pointers don't do",
-	"only_untrusted_events":          "All clicks and key presses were synthetic, not from real input",
-	"teleport_clicks":                "Clicks appeared with no mouse movement leading up to them",
-	"metronome_moves":                "Mouse moved in perfectly even, robotic steps",
-	"window_larger_than_screen":      "Browser window reported as larger than the screen itself",
-	"zero_outer_window":              "Browser reported a zero-size window, typical of automation tools",
-	"screen_mediaquery_mismatch":     "Reported screen size didn't match what the browser could actually render",
-	"uadata_platform_mismatch":       "Claimed operating system didn't match other device signals",
-	"worker_mismatch":                "Signals from a background thread didn't match the main page",
-	"js_ua_ne_header_ua":             "Browser's JavaScript identity didn't match its HTTP headers",
-	"software_gl":                    "Graphics card reported as software-rendered, typical of bots",
-	"canvas_noise":                   "Canvas fingerprint was randomized, as privacy browsers also do",
-	"permissions_quirk":              "Browser permissions behaved in a way real browsers don't",
-	"bad_pow":                        "Failed a proof-of-work check that only a real browser can pass",
-	"challenge_wrong":                "Failed a hidden layout challenge that needs a real browser engine",
-	"challenge_missing":              "Skipped a hidden layout challenge entirely",
-	"challenge_blocked_by_csp":       "A content-security-policy blocked our check from running",
-	"tls_not":                        "Network fingerprint didn't match the browser it claimed to be",
-	"syn_os":                         "Network-level OS signal didn't match the browser's reported OS",
-	"proxy_rtt_gap":                  "Timing suggests a proxy sat between the shopper and us",
-	"velocity_ip":                    "Unusually many sessions came from this one address recently",
-	"same_stack":                     "The same exact browser fingerprint showed up from many addresses",
-	"no_js_followup":                 "Left before the page finished its normal checks",
-	"token_reused_on":                "The same checkout token was used across several different carts",
-	"tokenless_burst":                "Several checkouts in a row skipped the storefront entirely",
-	"no_hardware_coalescing":         "Mouse movement lacked the natural bursts real hardware produces",
-	"no_approach_moves":              "Clicked without the mouse ever approaching the target first",
-	"ua_not_browser":                 "Browser's user-agent didn't look like a real browser at all",
-	"honeypot_ip":                    "Came from an address we'd already caught probing a decoy link",
-	"no_plugins":                     "Browser reported no plugins at all, which real desktop browsers don't do",
-	"no_token_offsite_entry":         "Arrived through a cart or checkout link from outside the storefront, so our checks never ran",
-	"not_a_storefront_form":          "Customer was created outside the storefront form (checkout or admin), judged there instead",
-	"session_expired":                "The matching storefront session had already expired by checkout",
-	"linked_buy_now_intent":          "Matched to a storefront session through a buy-now click",
+	"no_interaction_before_checkout": "Got to checkout without a single click, tap or key press",
+	"no_browser_token":               "Checked out without ever opening your store's pages",
+	"webdriver":                      "The browser is being remote-controlled by software",
+	"cdp_attached":                   "The browser looks like it's being remote-controlled",
+	"ua_headless":                    "An invisible browser that bots use, with no screen",
+	"dead_center_mouse_click":        "Clicked the exact centre of buttons, which people never do",
+	"only_untrusted_events":          "Every click was faked by software, not made by a person",
+	"teleport_clicks":                "Clicked without moving the mouse there first",
+	"metronome_moves":                "The mouse moved in perfectly even, machine-like steps",
+	"window_larger_than_screen":      "The browser window was bigger than the screen",
+	"zero_outer_window":              "The browser had no visible window",
+	"screen_mediaquery_mismatch":     "The browser lied about its screen size",
+	"uadata_platform_mismatch":       "The browser said one device but looked like another",
+	"worker_mismatch":                "The browser gave two different answers about itself",
+	"js_ua_ne_header_ua":             "The browser gave two different answers about itself",
+	"software_gl":                    "No real graphics card, which is common for bots in data centres",
+	"canvas_noise":                   "Privacy settings scrambled some details (normal for some people)",
+	"permissions_quirk":              "The browser behaved oddly in a way real ones don't",
+	"bad_pow":                        "Failed a quick check that every real browser passes",
+	"challenge_wrong":                "Failed a hidden check that every real browser passes",
+	"challenge_missing":              "Skipped a hidden check that every real browser does",
+	"challenge_blocked_by_csp":       "Our check couldn't run on this page",
+	"tls_not":                        "Its connection didn't match the browser it claimed to be",
+	"syn_os":                         "Its connection came from a different kind of device than it claimed",
+	"proxy_rtt_gap":                  "Its traffic was routed through another computer first",
+	"velocity_ip":                    "Lots of visits from the same address in a short time",
+	"same_stack":                     "The same setup showed up from many different addresses",
+	"no_js_followup":                 "Left before the page finished loading",
+	"token_reused_on":                "The same visit was reused to fill several carts",
+	"tokenless_burst":                "Several checkouts in a row skipped your store's pages",
+	"no_hardware_coalescing":         "Mouse movement didn't come from a real mouse or trackpad",
+	"no_approach_moves":              "Clicked without moving the mouse towards the button",
+	"ua_not_browser":                 "Not a normal web browser at all",
+	"honeypot_ip":                    "From an address already caught acting like a bot",
+	"no_plugins":                     "The browser was missing things every normal browser has",
+	"no_token_offsite_entry":         "Came from a link straight to checkout, so we couldn't check it",
+	"not_a_storefront_form":          "Created at checkout or in your admin, not by a sign-up form",
+	"session_expired":                "Too long passed between browsing and checking out to tell",
+	"linked_buy_now_intent":          "Matched to the visit where they clicked Buy it now",
+	"icloud_private_relay":           "Uses Apple's Private Relay, so not counted against them",
+	"tor_exit":                       "Came through the Tor privacy network",
 }
 
 // plainReason turns a reason code into a plain-English sentence. Reasons come in three shapes:
@@ -356,35 +376,57 @@ func plainReason(reason string) string {
 			return sentence
 		}
 	}
-	return r
+	return "Something about this visit didn't look like a normal shopper"
 }
 
 type flaggedItem struct {
-	At      time.Time `json:"at"`
-	Type    string    `json:"type"`
-	Verdict string    `json:"verdict"`
-	Reasons []string  `json:"reasons"`
+	At          time.Time `json:"at"`
+	Type        string    `json:"type"`
+	ID          any       `json:"id,omitempty"`
+	Name        string    `json:"name,omitempty"` // order name, e.g. "#1042"
+	Verdict     string    `json:"verdict"`
+	Reasons     []string  `json:"reasons"`
+	Tagged      bool      `json:"tagged"`
+	BecameOrder bool      `json:"became_order,omitempty"` // checkouts only: an order shares its cart token
 }
 
 type summary struct {
-	Human      int           `json:"human"`
-	Suspect    int           `json:"suspect"`
-	Bot        int           `json:"bot"`
-	Unverified int           `json:"unverified"`
+	Human      int `json:"human"`
+	Suspect    int `json:"suspect"`
+	Bot        int `json:"bot"`
+	Unverified int `json:"unverified"`
+	// BotSignups counts customers/* webhooks scored bot or suspect in the last 7 days -
+	// i.e. sign-ups labelled before they could reach a marketing list.
+	BotSignups int           `json:"bot_signups"`
 	Flagged    []flaggedItem `json:"flagged"`
 	EmbedURL   string        `json:"embed_url"`
 	TagOrders  bool          `json:"tag_orders"`
 	HasToken   bool          `json:"has_token"`
+	Plan       string        `json:"plan"`        // "free" | "pro"
+	UpgradeURL string        `json:"upgrade_url"` // Shopify-hosted managed-pricing plan page
+	// Presentation fields for the app home, all derived from the same 7-day window.
+	Total        int           `json:"total"`         // every verdict, all four kinds
+	BotsByDay    [7]int        `json:"bots_by_day"`   // bot verdicts per rolling 24h, oldest first, last = past 24h
+	FlaggedTotal int           `json:"flagged_total"` // bot+suspect before the 50-item cap
+	LastAt       *time.Time    `json:"last_at"`       // most recent verdict of any kind, null if none
+	TopReasons   []reasonCount `json:"top_reasons"`   // most common plain reasons on flagged items, max 3
+}
+
+type reasonCount struct {
+	Reason string `json:"reason"`
+	Count  int    `json:"count"`
 }
 
 func buildSummary(shop string) summary {
-	out := summary{EmbedURL: activateEmbedURL(shop)}
+	out := summary{EmbedURL: activateEmbedURL(shop), Plan: activePlan(shop), UpgradeURL: upgradeURL(shop)}
 	if r := shopGet(shop); r != nil {
 		out.TagOrders, out.HasToken = r.TagOrders, r.Token != ""
 	} else {
 		out.TagOrders = true // default shown before any settings call has run
 	}
-	cut := time.Now().Add(-7 * 24 * time.Hour)
+	now := time.Now()
+	cut := now.Add(-7 * 24 * time.Hour)
+	reasonN := map[string]int{}
 	store.mu.Lock()
 	logs := append([]checkoutLog(nil), checkouts...)
 	store.mu.Unlock()
@@ -402,22 +444,157 @@ func buildSummary(shop string) summary {
 		case "unverified", "not_evaluated":
 			out.Unverified++
 		}
+		if out.LastAt == nil || c.At.After(*out.LastAt) {
+			at := c.At
+			out.LastAt = &at
+		}
+		if d := int(now.Sub(c.At) / (24 * time.Hour)); c.Verdict == "bot" && d >= 0 && d < 7 {
+			out.BotsByDay[6-d]++
+		}
 		if c.Verdict == "bot" || c.Verdict == "suspect" {
+			if strings.HasPrefix(c.Topic, "customers/") {
+				out.BotSignups++
+			}
 			sentences := make([]string, 0, len(c.Reasons))
 			for _, rs := range c.Reasons {
-				sentences = append(sentences, plainReason(rs))
+				p := plainReason(rs)
+				sentences = append(sentences, p)
+				reasonN[p]++
 			}
-			out.Flagged = append(out.Flagged, flaggedItem{At: c.At, Type: c.Topic, Verdict: c.Verdict, Reasons: sentences})
+			out.Flagged = append(out.Flagged, flaggedItem{At: c.At, Type: c.Topic, ID: c.ID, Verdict: c.Verdict, Reasons: sentences})
 		}
 	}
-	// Most recent first, capped so the page stays light.
+	out.Total = out.Human + out.Suspect + out.Bot + out.Unverified
+	out.FlaggedTotal = len(out.Flagged)
+	for r, n := range reasonN {
+		out.TopReasons = append(out.TopReasons, reasonCount{r, n})
+	}
+	sort.Slice(out.TopReasons, func(i, j int) bool {
+		a, b := out.TopReasons[i], out.TopReasons[j]
+		return a.Count > b.Count || (a.Count == b.Count && a.Reason < b.Reason)
+	})
+	if len(out.TopReasons) > 3 {
+		out.TopReasons = out.TopReasons[:3]
+	}
+	// Most recent first; only a handful here, the full list comes from /app/api/flagged.
 	for i, j := 0, len(out.Flagged)-1; i < j; i, j = i+1, j-1 {
 		out.Flagged[i], out.Flagged[j] = out.Flagged[j], out.Flagged[i]
 	}
-	if len(out.Flagged) > 50 {
-		out.Flagged = out.Flagged[:50]
+	if len(out.Flagged) > 5 {
+		out.Flagged = out.Flagged[:5]
 	}
 	return out
+}
+
+const flaggedPageSize = 20
+
+// flaggedRow is one line in the app home's "Needs a look" list: a single item, or a burst of
+// items from the same visitor (same sid) or a tokenless burst, collapsed into one row.
+type flaggedRow struct {
+	flaggedItem               // the newest item in the row
+	Count       int           `json:"count"`           // 1 for a single item
+	Since       time.Time     `json:"since"`           // oldest item in the row
+	Group       string        `json:"group,omitempty"` // "visitor" | "burst"
+	Items       []flaggedItem `json:"items,omitempty"` // every item when Count > 1, newest first (max 50)
+}
+
+type flaggedPage struct {
+	Items      []flaggedRow   `json:"items"`
+	NextCursor string         `json:"next_cursor"`
+	Counts     map[string]int `json:"counts"` // bot/suspect in the window (ignores verdict filter and cursor)
+}
+
+// listFlagged returns one page of flagged rows for shop, newest first. verdict is bot|suspect|all,
+// q matches an order number, cursor is the opaque next_cursor from the previous page.
+func listFlagged(shop, verdict string, days int, q, cursor string) flaggedPage {
+	now := time.Now()
+	cut := now.Add(-time.Duration(days) * 24 * time.Hour)
+	before := now.Add(time.Hour)
+	if b, err := base64.RawURLEncoding.DecodeString(cursor); err == nil && len(b) > 0 {
+		var ns int64
+		if _, err := fmt.Sscan(string(b), &ns); err == nil {
+			before = time.Unix(0, ns)
+		}
+	}
+	q = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(q), "#"))
+	store.mu.Lock()
+	logs := append([]checkoutLog(nil), checkouts...)
+	store.mu.Unlock()
+
+	ordered := map[string]bool{} // cart tokens that became orders
+	for _, c := range logs {
+		if c.Shop == shop && strings.HasPrefix(c.Topic, "orders/") && c.CartToken != "" {
+			ordered[c.CartToken] = true
+		}
+	}
+	page := flaggedPage{Items: []flaggedRow{}, Counts: map[string]int{"bot": 0, "suspect": 0}}
+	var lastAt time.Time // oldest item already placed in a row
+	var lastSID string
+	var lastTokenless, full bool
+	for i := len(logs) - 1; i >= 0; i-- {
+		c := logs[i]
+		if c.Shop != shop || c.At.Before(cut) || (c.Verdict != "bot" && c.Verdict != "suspect") {
+			continue
+		}
+		if q != "" && strings.TrimPrefix(c.Name, "#") != q && idStr(c.ID) != q {
+			continue
+		}
+		page.Counts[c.Verdict]++
+		if full || !c.At.Before(before) || (verdict != "all" && c.Verdict != verdict) {
+			continue
+		}
+		sentences := make([]string, 0, len(c.Reasons))
+		for _, rs := range c.Reasons {
+			sentences = append(sentences, plainReason(rs))
+		}
+		it := flaggedItem{At: c.At, Type: c.Topic, ID: c.ID, Name: c.Name, Verdict: c.Verdict, Reasons: sentences, Tagged: c.Tagged,
+			BecameOrder: strings.HasPrefix(c.Topic, "checkouts/") && c.CartToken != "" && ordered[c.CartToken]}
+		tokenless := !c.Valid && c.SID == ""
+		n := len(page.Items)
+		if n > 0 && lastAt.Sub(c.At) <= 10*time.Minute && ((c.SID != "" && c.SID == lastSID) || (tokenless && lastTokenless)) {
+			row := &page.Items[n-1]
+			if row.Count == 1 {
+				row.Items = []flaggedItem{row.flaggedItem}
+				row.Group = map[bool]string{true: "burst", false: "visitor"}[tokenless]
+			}
+			row.Count++
+			row.Since = c.At
+			if c.Verdict == "bot" {
+				row.Verdict = "bot"
+			}
+			if len(row.Items) < 50 {
+				row.Items = append(row.Items, it)
+			}
+		} else if n == flaggedPageSize {
+			// Page is full and this item starts a new row: the next page starts here.
+			page.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprint(lastAt.UnixNano())))
+			full = true
+			continue
+		} else {
+			page.Items = append(page.Items, flaggedRow{flaggedItem: it, Count: 1, Since: c.At})
+		}
+		lastAt, lastSID, lastTokenless = c.At, c.SID, tokenless
+	}
+	return page
+}
+
+func handleAppFlagged(w http.ResponseWriter, r *http.Request) {
+	auth := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	shop, ok := verifySessionToken(auth)
+	if !ok {
+		http.Error(w, "", 401)
+		return
+	}
+	qs := r.URL.Query()
+	verdict := qs.Get("verdict")
+	if verdict != "suspect" && verdict != "all" {
+		verdict = "bot"
+	}
+	days := 7
+	if qs.Get("days") == "30" {
+		days = 30
+	}
+	writeJSON(w, listFlagged(shop, verdict, days, qs.Get("q"), qs.Get("cursor")))
 }
 
 func handleAppSummary(w http.ResponseWriter, r *http.Request) {

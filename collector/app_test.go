@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -77,9 +78,84 @@ func TestSummaryScopedToShop(t *testing.T) {
 			t.Fatalf("expected exactly one flagged item for shop1, got %d", len(s.Flagged))
 		}
 	}
+	if s.Total != 2 || s.BotsByDay[6] != 1 || s.LastAt == nil || len(s.TopReasons) != 1 || s.TopReasons[0].Count != 1 {
+		t.Fatalf("shop1 presentation fields wrong: %+v", s)
+	}
 	s2 := buildSummary("shop2.myshopify.com")
 	if s2.Bot != 1 || s2.Human != 0 {
 		t.Fatalf("shop2 summary wrong: %+v", s2)
+	}
+}
+
+func TestFlaggedScopedToShopGroupedAndPaged(t *testing.T) {
+	now := time.Now()
+	var logs []checkoutLog
+	// 45 separate shop1 bots, 20 min apart (oldest first, as the log is stored).
+	for i := 44; i >= 0; i-- {
+		logs = append(logs, checkoutLog{At: now.Add(-time.Duration(i+1) * 20 * time.Minute), Topic: "orders/create", ID: 1000 + i,
+			Shop: "shop1.myshopify.com", Valid: true, SID: fmt.Sprintf("s%d", i), Verdict: "bot", Reasons: []string{"webdriver"}})
+	}
+	// A tokenless burst of 3 checkouts within 10 minutes, newest of all.
+	for i := 3; i >= 1; i-- {
+		logs = append(logs, checkoutLog{At: now.Add(-time.Duration(i) * time.Minute), Topic: "checkouts/create", Shop: "shop1.myshopify.com",
+			Verdict: "bot", Reasons: []string{"no_browser_token"}})
+	}
+	logs = append(logs, checkoutLog{At: now, Topic: "orders/create", ID: 9999, Shop: "shop2.myshopify.com", Verdict: "bot"})
+	store.mu.Lock()
+	checkouts = logs
+	store.mu.Unlock()
+
+	p1 := listFlagged("shop1.myshopify.com", "all", 7, "", "")
+	if len(p1.Items) != flaggedPageSize || p1.NextCursor == "" {
+		t.Fatalf("page 1: %d rows, cursor %q", len(p1.Items), p1.NextCursor)
+	}
+	if p1.Items[0].Count != 3 || p1.Items[0].Group != "burst" || len(p1.Items[0].Items) != 3 {
+		t.Fatalf("burst not grouped: %+v", p1.Items[0])
+	}
+	if p1.Counts["bot"] != 48 {
+		t.Fatalf("counts: %+v", p1.Counts)
+	}
+	seen := 0
+	for cur := p1.NextCursor; cur != ""; {
+		p := listFlagged("shop1.myshopify.com", "all", 7, "", cur)
+		for _, r := range p.Items {
+			if idStr(r.ID) == "9999" {
+				t.Fatal("other shop's item leaked")
+			}
+		}
+		seen += len(p.Items)
+		cur = p.NextCursor
+	}
+	if seen != 26 { // 46 rows total (1 burst + 45 singles), 20 on page 1
+		t.Fatalf("expected 26 rows after page 1, got %d", seen)
+	}
+	if q := listFlagged("shop1.myshopify.com", "all", 7, "1003", ""); len(q.Items) != 1 || idStr(q.Items[0].ID) != "1003" {
+		t.Fatalf("search by order number: %+v", q.Items)
+	}
+	if s := listFlagged("shop1.myshopify.com", "suspect", 7, "", ""); len(s.Items) != 0 {
+		t.Fatalf("suspect filter returned bots: %+v", s.Items)
+	}
+	for _, r := range listFlagged("shop2.myshopify.com", "all", 7, "", "").Items {
+		if idStr(r.ID) != "9999" {
+			t.Fatalf("shop2 saw shop1 item: %+v", r)
+		}
+	}
+}
+
+func TestMarkTagged(t *testing.T) {
+	at := time.Now()
+	store.mu.Lock()
+	checkouts = []checkoutLog{
+		{At: at, Topic: "orders/create", ID: 7, Shop: "shop1.myshopify.com", Verdict: "bot"},
+		{At: at, Topic: "orders/create", ID: 7, Shop: "shop2.myshopify.com", Verdict: "bot"},
+	}
+	store.mu.Unlock()
+	markTagged("shop1.myshopify.com", at, 7)
+	if !checkouts[0].Tagged || checkouts[1].Tagged {
+		t.Fatalf("markTagged hit the wrong entry: %+v", checkouts)
+	}
+	if !listFlagged("shop1.myshopify.com", "bot", 7, "", "").Items[0].Tagged {
+		t.Fatal("tagged flag not surfaced in the list")
 	}
 }
 
@@ -180,5 +256,37 @@ func TestCustomerRedactDeletesOrderAndItsSession(t *testing.T) {
 	b, _ := os.ReadFile(dir + "/sessions.jsonl")
 	if strings.Contains(string(b), "203.0.113.9") || !strings.Contains(string(b), `"sid":"sy"`) {
 		t.Fatalf("file not scrubbed correctly: %s", b)
+	}
+}
+
+func TestResourceGIDKeepsLargeIDsIntact(t *testing.T) {
+	if g := resourceGID("customers/create", float64(31324161212509)); g != "gid://shopify/Customer/31324161212509" {
+		t.Fatal(g)
+	}
+	if g := resourceGID("orders/create", float64(6778361466070)); g != "gid://shopify/Order/6778361466070" {
+		t.Fatal(g)
+	}
+}
+
+// The dashboard's week/month views must survive a restart, including which items were tagged.
+func TestReloadKeepsThirtyDaysOfVerdictsAndTaggedMarks(t *testing.T) {
+	dir := t.TempDir()
+	f, _ := os.OpenFile(dir+"/sessions.jsonl", os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o640)
+	old := store.log
+	store.log = f
+	defer func() { store.log = old }()
+	at := time.Now().Add(-5 * 24 * time.Hour).UTC().Truncate(time.Second)
+	checkouts = []checkoutLog{{At: at, Topic: "orders/create", ID: float64(5180), Shop: "s.myshopify.com", Verdict: "bot"}}
+	b, _ := json.Marshal(checkouts[0])
+	f.Write(append([]byte(`{"checkout":`), append(b, '}', '\n')...))
+	stale, _ := json.Marshal(checkoutLog{At: time.Now().AddDate(0, 0, -40), Topic: "orders/create", ID: float64(1), Shop: "s.myshopify.com"})
+	f.Write(append([]byte(`{"checkout":`), append(stale, '}', '\n')...))
+	markTagged("s.myshopify.com", at, float64(5180))
+
+	checkouts = nil
+	store.sessions = map[string]*Session{}
+	store.reload(dir + "/sessions.jsonl")
+	if len(checkouts) != 1 || !checkouts[0].Tagged {
+		t.Fatalf("after reload want 1 tagged verdict from 5 days ago, got %+v", checkouts)
 	}
 }

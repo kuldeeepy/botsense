@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 64" width="300" height="64" style="color:#F6F7F9">
+  <!-- Dark-background variant of the Cursor-Tag mark. Same geometry, color switched via the root `color` so it reads on near-black surfaces instead of vanishing. -->
+  <path fill="currentColor" fill-rule="evenodd"
+    d="M12,4 L12,46 L22,38 L30,50 L37,46 L28,33 L43,33 Z
+       M20,19 m-6.5,0 a6.5,6.5 0 1,0 13,0 a6.5,6.5 0 1,0 -13,0" />
+  <text x="72" y="42" font-family="Space Grotesk, sans-serif" font-weight="700" font-size="30"
+    letter-spacing="-1" fill="currentColor">botsense</text>
+</svg>

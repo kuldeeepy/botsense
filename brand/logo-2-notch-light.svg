@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 64" width="300" height="64" style="color:#0E1420">
+  <!-- Concept: "Notch" — a flag-badge mark (a tag with one corner folded, the "we flagged this" gesture) echoed inside the wordmark: the ascender of the 'b' carries the same diagonal notch, so the icon and the custom glyph are the same idea at two scales. The notch is a true alpha mask, so it reads as a cut on any background, not a color trick. -->
+  <defs>
+    <mask id="bNotch" maskUnits="userSpaceOnUse" x="0" y="0" width="300" height="64">
+      <rect x="0" y="0" width="300" height="64" fill="#fff"/>
+      <path d="M72,12 L85,12 L72,25 Z" fill="#000"/>
+    </mask>
+  </defs>
+  <path fill="currentColor"
+    d="M16,4 L32,4 L52,24 L52,40 A8,8 0 0 1 44,48 L16,48 A12,12 0 0 1 4,36 L4,16 A12,12 0 0 1 16,4 Z" />
+  <text x="72" y="42" font-family="Space Grotesk, sans-serif" font-weight="700" font-size="30"
+    letter-spacing="-0.5" fill="currentColor" mask="url(#bNotch)">botsense</text>
+</svg>

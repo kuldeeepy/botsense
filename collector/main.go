@@ -89,13 +89,35 @@ func main() {
 	go func() {
 		mux := http.NewServeMux()
 		mux.HandleFunc("/wh/compliance", handleCompliance)
+		mux.HandleFunc("/wh/lifecycle", handleLifecycle)
 		mux.HandleFunc("/wh/", handleWebhook)
 		mux.HandleFunc("/proxy/", handleProxy)
 		mux.HandleFunc("/app/api/summary", handleAppSummary)
 		mux.HandleFunc("/app/api/settings", handleAppSettings)
+		mux.HandleFunc("/app/api/flagged", handleAppFlagged)
 		mux.HandleFunc("/app/", handleAppHome)
 		// Debug views are only reachable on the box itself (bench uses an SSH tunnel).
 		mux.HandleFunc("/debug/sessions", handleDebug)
+		// Runs a read/write GraphQL query with the stored offline token (internal port only, for verification).
+		mux.HandleFunc("/debug/shopcheck", func(w http.ResponseWriter, r *http.Request) {
+			shop := r.URL.Query().Get("shop")
+			tok, ok := offlineToken(shop)
+			if !ok {
+				http.Error(w, "no token", 404)
+				return
+			}
+			q, _ := json.Marshal(map[string]string{"query": r.URL.Query().Get("q")})
+			req, _ := http.NewRequest("POST", "https://"+shop+"/admin/api/"+apiVersion+"/graphql.json", bytes.NewReader(q))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-Shopify-Access-Token", tok)
+			resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+			if err != nil {
+				http.Error(w, err.Error(), 502)
+				return
+			}
+			defer resp.Body.Close()
+			io.Copy(w, resp.Body)
+		})
 		mux.HandleFunc("/debug/checkouts", func(w http.ResponseWriter, r *http.Request) {
 			store.mu.Lock()
 			out := append([]checkoutLog(nil), checkouts...)
@@ -402,6 +424,8 @@ type checkoutLog struct {
 	Score   int       `json:"score"`
 	Verdict string    `json:"verdict"`
 	Reasons []string  `json:"reasons"`
+	Name    string    `json:"name,omitempty"`   // order name like "#1042", orders only
+	Tagged  bool      `json:"tagged,omitempty"` // set by markTagged once tagsAdd succeeded
 }
 
 func handleWebhook(w http.ResponseWriter, r *http.Request) {
@@ -414,6 +438,7 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	var p struct {
 		ID             any    `json:"id"`
+		Name           string `json:"name"`
 		Tags           string `json:"tags"`
 		LandingSite    string `json:"landing_site"`
 		CartToken      string `json:"cart_token"`
@@ -480,18 +505,26 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	cl.CartToken = p.CartToken
-	if gid := resourceGID(cl.Topic, cl.ID); gid != "" && (cl.Verdict == "bot" || cl.Verdict == "suspect") {
-		go tagResource(cl.Shop, gid, cl.Verdict) // async, never blocks the webhook response
+	if strings.HasPrefix(cl.Topic, "orders/") {
+		cl.Name = p.Name
 	}
 	b, _ := json.Marshal(cl)
 	store.mu.Lock()
 	store.log.Write(append([]byte(`{"checkout":`), append(b, '}', '\n')...))
 	checkouts = append(checkouts, cl)
-	if len(checkouts) > 500 {
-		checkouts = checkouts[len(checkouts)-500:]
+	if len(checkouts) > maxCheckouts {
+		checkouts = checkouts[len(checkouts)-maxCheckouts:]
 	}
 	store.mu.Unlock()
-	log.Printf("webhook %s id=%v verdict=%s reasons=%v", cl.Topic, cl.ID, cl.Verdict, cl.Reasons)
+	// Tag after the entry is logged so markTagged can find it.
+	if gid := resourceGID(cl.Topic, cl.ID); gid != "" && (cl.Verdict == "bot" || cl.Verdict == "suspect") {
+		go func() { // async, never blocks the webhook response
+			if tagResource(cl.Shop, gid, cl.Verdict) {
+				markTagged(cl.Shop, cl.At, cl.ID)
+			}
+		}()
+	}
+	log.Printf("webhook %s id=%s verdict=%s reasons=%v", cl.Topic, idStr(cl.ID), cl.Verdict, cl.Reasons)
 	w.WriteHeader(200)
 }
 
@@ -522,13 +555,26 @@ func (st *Store) reload(path string) {
 	defer f.Close()
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 1<<20), 1<<20)
-	cut := time.Now().Add(-2 * time.Hour)
+	// Verdicts feed the 7/30-day dashboard, so keep 30 days; raw sessions are only needed for 2 hours.
+	cut, verdictCut := time.Now().Add(-2*time.Hour), time.Now().AddDate(0, 0, -30)
 	for sc.Scan() {
 		line := sc.Bytes()
 		if bytes.HasPrefix(line, []byte(`{"checkout":`)) {
 			var w struct{ Checkout checkoutLog }
-			if json.Unmarshal(line, &w) == nil && w.Checkout.At.After(cut) {
+			if json.Unmarshal(line, &w) == nil && w.Checkout.At.After(verdictCut) {
 				checkouts = append(checkouts, w.Checkout)
+			}
+			continue
+		}
+		if bytes.HasPrefix(line, []byte(`{"tagged":`)) {
+			var w struct{ Tagged taggedMark }
+			if json.Unmarshal(line, &w) == nil {
+				for i := len(checkouts) - 1; i >= 0; i-- {
+					if c := &checkouts[i]; c.Shop == w.Tagged.Shop && c.At.Equal(w.Tagged.At) && idStr(c.ID) == w.Tagged.ID {
+						c.Tagged = true
+						break
+					}
+				}
 			}
 			continue
 		}
@@ -546,6 +592,15 @@ func (st *Store) reload(path string) {
 }
 
 const maxSessions = 100000
+
+// ~400 bytes each: 30k verdicts is ~12 MB, enough for 30 days on a busy store within the service's memory cap.
+const maxCheckouts = 30000
+
+type taggedMark struct {
+	Shop string    `json:"shop"`
+	At   time.Time `json:"at"`
+	ID   string    `json:"id"`
+}
 
 func (st *Store) put(s *Session) {
 	st.mu.Lock()

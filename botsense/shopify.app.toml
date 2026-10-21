@@ -27,6 +27,10 @@ api_version = "2026-10"
   compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
   uri = "https://bot.130-210-17-63.sslip.io/wh/compliance"
 
+  [[webhooks.subscriptions]]
+  topics = [ "app/uninstalled", "app_subscriptions/update" ]
+  uri = "https://bot.130-210-17-63.sslip.io/wh/lifecycle"
+
 [auth]
 redirect_urls = [ "https://bot.130-210-17-63.sslip.io/app" ]
 
