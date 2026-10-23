@@ -33,6 +33,10 @@ var startTime = time.Now()
 type shopRec struct {
 	Token     string `json:"token"` // base64 AES-GCM(nonce||ciphertext), empty until token exchange runs
 	TagOrders bool   `json:"tag_orders"`
+	// Pro prevention settings. Mode is "label" (default), "hold" or "block"; Shadow nil/true = log only.
+	// Only effectiveMode/shadowOn may be used to decide anything: they apply the plan check.
+	Mode   string `json:"mode,omitempty"`
+	Shadow *bool  `json:"shadow,omitempty"`
 	// Expiring offline tokens (required by Shopify): access token lasts 1h, refresh token 90 days.
 	Refresh        string `json:"refresh,omitempty"` // encrypted like Token
 	Expires        int64  `json:"expires,omitempty"` // unix seconds; 0 = legacy non-expiring token
@@ -216,7 +220,7 @@ func ensureOfflineToken(shop, sessionToken string) {
 	shopSetTokens(shop, ts)
 }
 
-// ---- tagging (label only, never blocks or cancels anything) ----
+// ---- tagging (free on every plan; it only labels, never blocks or cancels anything) ----
 
 // resourceGID maps a webhook topic to the Admin GraphQL node the verdict should be tagged on.
 // Checkouts aren't orders yet, so only orders/* and customers/* get a gid.
@@ -237,9 +241,6 @@ func resourceGID(topic string, id any) string {
 func tagResource(shop, gid, verdict string) bool {
 	r := shopGet(shop)
 	if r == nil || !r.TagOrders {
-		return false
-	}
-	if activePlanFn(shop) != "pro" { // Free plan gets verdicts + dashboard only, not order/customer tagging
 		return false
 	}
 	tok, ok := offlineToken(shop)
@@ -264,7 +265,7 @@ func markTagged(shop string, at time.Time, id any) {
 	}
 }
 
-// activePlanFn/sendTagMutation are test seams: unit tests swap these to assert tagging is gated by plan
+// activePlanFn/sendTagMutation are test seams: unit tests swap these (plan-gated prevention, tagging)
 // without hitting the network. Production always points them at activePlan and doSendTagMutation.
 var (
 	activePlanFn    = activePlan
@@ -388,6 +389,7 @@ type flaggedItem struct {
 	Reasons     []string  `json:"reasons"`
 	Tagged      bool      `json:"tagged"`
 	BecameOrder bool      `json:"became_order,omitempty"` // checkouts only: an order shares its cart token
+	Action      string    `json:"action,omitempty"`       // would_hold | held | hold_failed | would_block
 }
 
 type summary struct {
@@ -410,6 +412,18 @@ type summary struct {
 	FlaggedTotal int           `json:"flagged_total"` // bot+suspect before the 50-item cap
 	LastAt       *time.Time    `json:"last_at"`       // most recent verdict of any kind, null if none
 	TopReasons   []reasonCount `json:"top_reasons"`   // most common plain reasons on flagged items, max 3
+	// Prevention (Pro). Mode is the effective one: "label" on Free whatever was saved.
+	Mode         string         `json:"mode"`
+	Shadow       bool           `json:"shadow"`
+	ProbeRunning bool           `json:"probe_running"` // false = no session from this shop's script in 24h
+	Decisions    []decisionItem `json:"decisions"`     // recent shadow/live prevention decisions, newest first, max 10
+}
+
+type decisionItem struct {
+	At     time.Time `json:"at"`
+	Action string    `json:"action"`
+	Name   string    `json:"name,omitempty"` // order name, orders only
+	Reason string    `json:"reason"`
 }
 
 type reasonCount struct {
@@ -418,7 +432,9 @@ type reasonCount struct {
 }
 
 func buildSummary(shop string) summary {
-	out := summary{EmbedURL: activateEmbedURL(shop), Plan: activePlan(shop), UpgradeURL: upgradeURL(shop)}
+	out := summary{EmbedURL: activateEmbedURL(shop), Plan: activePlanFn(shop), UpgradeURL: upgradeURL(shop)}
+	out.Mode, out.Shadow, out.ProbeRunning = modeForPlan(shop, out.Plan), shadowOn(shop), probeSeen(shop, 24*time.Hour)
+	out.Decisions = []decisionItem{}
 	if r := shopGet(shop); r != nil {
 		out.TagOrders, out.HasToken = r.TagOrders, r.Token != ""
 	} else {
@@ -450,6 +466,17 @@ func buildSummary(shop string) summary {
 		}
 		if d := int(now.Sub(c.At) / (24 * time.Hour)); c.Verdict == "bot" && d >= 0 && d < 7 {
 			out.BotsByDay[6-d]++
+		}
+		if c.Action != "" {
+			// logs are oldest first; reversed below with the flagged list
+			why := ""
+			for _, rs := range c.Reasons {
+				if strongReason(rs) {
+					why = plainReason(rs)
+					break
+				}
+			}
+			out.Decisions = append(out.Decisions, decisionItem{At: c.At, Action: c.Action, Name: c.Name, Reason: why})
 		}
 		if c.Verdict == "bot" || c.Verdict == "suspect" {
 			if strings.HasPrefix(c.Topic, "customers/") {
@@ -483,10 +510,16 @@ func buildSummary(shop string) summary {
 	if len(out.Flagged) > 5 {
 		out.Flagged = out.Flagged[:5]
 	}
+	for i, j := 0, len(out.Decisions)-1; i < j; i, j = i+1, j-1 {
+		out.Decisions[i], out.Decisions[j] = out.Decisions[j], out.Decisions[i]
+	}
+	if len(out.Decisions) > 10 {
+		out.Decisions = out.Decisions[:10]
+	}
 	return out
 }
 
-const flaggedPageSize = 20
+const flaggedPageSize = 7
 
 // flaggedRow is one line in the app home's "Needs a look" list: a single item, or a burst of
 // items from the same visitor (same sid) or a tokenless burst, collapsed into one row.
@@ -548,7 +581,7 @@ func listFlagged(shop, verdict string, days int, q, cursor string) flaggedPage {
 			sentences = append(sentences, plainReason(rs))
 		}
 		it := flaggedItem{At: c.At, Type: c.Topic, ID: c.ID, Name: c.Name, Verdict: c.Verdict, Reasons: sentences, Tagged: c.Tagged,
-			BecameOrder: strings.HasPrefix(c.Topic, "checkouts/") && c.CartToken != "" && ordered[c.CartToken]}
+			BecameOrder: strings.HasPrefix(c.Topic, "checkouts/") && c.CartToken != "" && ordered[c.CartToken], Action: c.Action}
 		tokenless := !c.Valid && c.SID == ""
 		n := len(page.Items)
 		if n > 0 && lastAt.Sub(c.At) <= 10*time.Minute && ((c.SID != "" && c.SID == lastSID) || (tokenless && lastTokenless)) {
@@ -615,19 +648,57 @@ func handleAppSettings(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "", 401)
 		return
 	}
-	if r.Method != http.MethodPost {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, currentSettings(shop))
+		return
+	case http.MethodPost:
+	default:
 		http.Error(w, "", 405)
 		return
 	}
 	var in struct {
-		TagOrders bool `json:"tag_orders"`
+		TagOrders *bool   `json:"tag_orders"`
+		Mode      *string `json:"mode"`
+		Shadow    *bool   `json:"shadow"`
 	}
 	if json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&in) != nil {
 		http.Error(w, "", 400)
 		return
 	}
-	shopSetTagOrders(shop, in.TagOrders)
+	if in.Mode != nil && !validMode(*in.Mode) {
+		jsonError(w, 400, "Unknown mode.")
+		return
+	}
+	// Never trust the browser: acting on shoppers (hold/block, or leaving shadow mode) is Pro, checked here.
+	if (in.Mode != nil && *in.Mode != modeLabel) || (in.Shadow != nil && !*in.Shadow) {
+		if activePlanFn(shop) != "pro" {
+			jsonError(w, 403, "Holding and blocking are part of the Pro plan. Upgrade to turn them on.")
+			return
+		}
+	}
+	if in.TagOrders != nil {
+		shopSetTagOrders(shop, *in.TagOrders)
+	}
+	if in.Mode != nil || in.Shadow != nil {
+		shopSetPrevention(shop, in.Mode, in.Shadow)
+		goAsync(func() { syncShopMeta(shop, "") })
+	}
 	w.WriteHeader(204)
+}
+
+func jsonError(w http.ResponseWriter, code int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}
+
+func currentSettings(shop string) map[string]any {
+	tag := true
+	if r := shopGet(shop); r != nil {
+		tag = r.TagOrders
+	}
+	return map[string]any{"tag_orders": tag, "mode": effectiveMode(shop), "shadow": shadowOn(shop)}
 }
 
 // handleAppHome serves the static App Bridge page. Shopify passes id_token as a query param on the

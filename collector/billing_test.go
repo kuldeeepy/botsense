@@ -24,38 +24,37 @@ func TestActivePlanDefaultsFreeWithoutToken(t *testing.T) {
 	}
 }
 
-func TestTagResourceGatedByPlan(t *testing.T) {
+// Tagging is free: the plan no longer matters, only the per-shop TagOrders toggle.
+func TestTagResourceIsFreeButHonoursToggle(t *testing.T) {
 	shop := "gate-test.myshopify.com"
 	shopsDB.mu.Lock()
-	shopsDB.m[shop] = &shopRec{TagOrders: true, Token: "irrelevant-not-decrypted-in-this-test"}
+	shopsDB.m[shop] = &shopRec{TagOrders: true}
 	shopsDB.mu.Unlock()
 	defer func() {
 		shopsDB.mu.Lock()
 		delete(shopsDB.m, shop)
 		shopsDB.mu.Unlock()
 	}()
+	shopSetToken(shop, "fake-offline-token")
 
 	origPlan, origSend := activePlanFn, sendTagMutation
 	defer func() { activePlanFn, sendTagMutation = origPlan, origSend }()
-
 	calls := 0
 	sendTagMutation = func(shop, tok, gid, verdict string) bool { calls++; return true }
 
-	// Free: offlineToken() will fail to decrypt the bogus token and return early before sendTagMutation
-	// even runs, which is also a valid "no tag call" outcome - but we want to assert the plan check
-	// itself gates it, so point the token lookup at a real encrypted token via shopSetToken.
-	shopSetToken(shop, "fake-offline-token")
-
 	activePlanFn = func(string) string { return "free" }
-	tagResource(shop, "gid://shopify/Order/1", "bot")
-	if calls != 0 {
-		t.Fatalf("free plan: expected no tag call, got %d", calls)
+	if !tagResource(shop, "gid://shopify/Order/1", "bot") || calls != 1 {
+		t.Fatalf("free plan must tag, calls=%d", calls)
 	}
-
 	activePlanFn = func(string) string { return "pro" }
 	tagResource(shop, "gid://shopify/Order/1", "bot")
-	if calls != 1 {
-		t.Fatalf("pro plan: expected 1 tag call, got %d", calls)
+	if calls != 2 {
+		t.Fatalf("pro plan must tag, calls=%d", calls)
+	}
+	shopSetTagOrders(shop, false)
+	tagResource(shop, "gid://shopify/Order/1", "bot")
+	if calls != 2 {
+		t.Fatalf("TagOrders off must not tag, calls=%d", calls)
 	}
 }
 

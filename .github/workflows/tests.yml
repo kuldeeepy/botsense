@@ -1,0 +1,29 @@
+name: tests
+
+on:
+  pull_request:
+    paths: ['collector/**', 'botsense/extensions/bs-validate/**', '.github/workflows/tests.yml']
+  workflow_dispatch: {}
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  collector:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: collector } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: collector/go.mod, cache-dependency-path: collector/go.sum }
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  checkout-function:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node --test botsense/extensions/bs-validate/src/decide.test.js

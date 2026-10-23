@@ -100,6 +100,7 @@ func redactShop(shop string) {
 	shopsDB.mu.Lock()
 	shopDeleteLocked(shop)
 	shopsDB.mu.Unlock()
+	dropShopState(shop)
 }
 
 // scrubLog removes matching checkoutLog entries from memory and from the persisted sessions.jsonl.

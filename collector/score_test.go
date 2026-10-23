@@ -87,7 +87,6 @@ func TestHardProofIsBot(t *testing.T) {
 	for name, mut := range map[string]func(*Session){
 		"webdriver":      func(s *Session) { s.JS["wd"] = true },
 		"wrong challenge": func(s *Session) { s.ChallengeState = "wrong" },
-		"bad pow":        func(s *Session) { s.PowOK = false },
 		"no interaction": func(s *Session) { s.Behavior = map[string]any{"mv": 3.0} },
 		"centre clicks":  func(s *Session) { s.Behavior["cc"] = 2.0 },
 	} {
@@ -126,5 +125,36 @@ func TestCorporateRemoteDesktopUserIsNotBot(t *testing.T) {
 	s.TCPMin, s.AppRTT = 5, []float64{60, 61, 62}
 	if v := verdictOf(s); v == "bot" {
 		t.Fatal("remote-desktop office worker labelled bot")
+	}
+}
+
+// A slow device, an extension or a script error must not make a person a bot on its own.
+func TestLoneSoftChecksAreAtMostSuspect(t *testing.T) {
+	for name, mut := range map[string]func(*Session){
+		"bad_pow":           func(s *Session) { s.PowOK = false },
+		"challenge_missing": func(s *Session) { s.ChallengeState = "missing" },
+		"challenge_err":     func(s *Session) { s.ChallengeState = "err" },
+	} {
+		s := human()
+		mut(s)
+		if v := verdictOf(s); v != "suspect" {
+			t.Errorf("%s alone: got %s, want suspect", name, v)
+		}
+	}
+}
+
+func TestSoftChecksPlusAnotherKindStillBot(t *testing.T) {
+	s := human()
+	s.PowOK = false
+	s.JS["ow"], s.JS["sw"] = 2000.0, 1280.0
+	s.SYN.OS, s.TCPMin, s.AppRTT = "linux", 0.3, []float64{60, 61, 62} // network kind
+	if v := verdictOf(s); v != "bot" {
+		t.Fatalf("got %s", v)
+	}
+	s = human()
+	s.ChallengeState = "missing"
+	s.Behavior = map[string]any{"ut": 3.0} // behaviour kind: only untrusted events (and no interaction proof)
+	if v := verdictOf(s); v != "bot" {
+		t.Fatalf("got %s", v)
 	}
 }

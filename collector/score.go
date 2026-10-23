@@ -161,15 +161,19 @@ func pageEvidence(s *Session, trapped bool) *evidence {
 			e.add("quirk", 25, "no_js_followup")
 		}
 	} else {
+		// A slow device, an extension or a script error can fail these alone, so they are one device
+		// signal, not proof. A wrong answer is different: only something that ran our code differently gets it wrong.
 		if !s.PowOK {
-			e.proof("bad_pow")
+			e.add("device", 40, "bad_pow")
 		}
 		switch s.ChallengeState {
 		case "ok":
 		case "csp":
 			e.add("device", 30, "challenge_blocked_by_csp")
-		default:
-			e.proof("challenge_" + s.ChallengeState)
+		case "wrong":
+			e.proof("challenge_wrong")
+		default: // missing, err
+			e.add("device", 40, "challenge_"+s.ChallengeState)
 		}
 		jsEvidence(s, family, uaOS, e)
 	}

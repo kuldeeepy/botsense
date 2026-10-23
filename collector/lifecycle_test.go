@@ -25,6 +25,9 @@ func signedWebhookReq(t *testing.T, topic, shop string, body []byte) *http.Reque
 }
 
 func TestUninstallDeletesTokenAndSettings(t *testing.T) {
+	orig := goAsync
+	goAsync = func(func()) {} // no background network calls in this test
+	defer func() { goAsync = orig }()
 	shop := "uninstall-me.myshopify.com"
 	shopSetToken(shop, "a-real-offline-token")
 	shopSetTagOrders(shop, true)
@@ -69,6 +72,9 @@ func TestUninstallRejectsBadHMAC(t *testing.T) {
 }
 
 func TestAppSubscriptionsUpdateClearsCache(t *testing.T) {
+	orig := goAsync
+	goAsync = func(func()) {} // no background network calls in this test
+	defer func() { goAsync = orig }()
 	shop := "sub-update.myshopify.com"
 	planCacheMu.Lock()
 	planCache[shop] = planCacheEntry{plan: "free"}

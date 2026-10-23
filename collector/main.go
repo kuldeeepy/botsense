@@ -98,26 +98,7 @@ func main() {
 		mux.HandleFunc("/app/", handleAppHome)
 		// Debug views are only reachable on the box itself (bench uses an SSH tunnel).
 		mux.HandleFunc("/debug/sessions", handleDebug)
-		// Runs a read/write GraphQL query with the stored offline token (internal port only, for verification).
-		mux.HandleFunc("/debug/shopcheck", func(w http.ResponseWriter, r *http.Request) {
-			shop := r.URL.Query().Get("shop")
-			tok, ok := offlineToken(shop)
-			if !ok {
-				http.Error(w, "no token", 404)
-				return
-			}
-			q, _ := json.Marshal(map[string]string{"query": r.URL.Query().Get("q")})
-			req, _ := http.NewRequest("POST", "https://"+shop+"/admin/api/"+apiVersion+"/graphql.json", bytes.NewReader(q))
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("X-Shopify-Access-Token", tok)
-			resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
-			if err != nil {
-				http.Error(w, err.Error(), 502)
-				return
-			}
-			defer resp.Body.Close()
-			io.Copy(w, resp.Body)
-		})
+		// Same internal listener as above: not reachable from the internet.
 		mux.HandleFunc("/debug/checkouts", func(w http.ResponseWriter, r *http.Request) {
 			store.mu.Lock()
 			out := append([]checkoutLog(nil), checkouts...)
@@ -274,6 +255,7 @@ func handleCollect(w http.ResponseWriter, r *http.Request) {
 	store.mu.Unlock()
 	score(s)
 	store.persist(s)
+	onSessionScored(s)
 	writeJSON(w, map[string]any{"score": s.Score, "verdict": s.Verdict})
 }
 
@@ -289,6 +271,7 @@ func handleBehavior(w http.ResponseWriter, r *http.Request) {
 			store.mu.Unlock()
 			score(s)
 			store.persist(s)
+			onSessionScored(s)
 		}
 	}
 	w.WriteHeader(204)
@@ -412,20 +395,21 @@ func handleDebug(w http.ResponseWriter, r *http.Request) {
 // ---- Shopify webhooks ----
 
 type checkoutLog struct {
-	At      time.Time `json:"at"`
-	Topic   string    `json:"topic"`
-	ID      any       `json:"id"`
-	Shop    string    `json:"shop"`
-	Token   string    `json:"token"`
-	Valid   bool      `json:"token_valid"`
-	SID     string    `json:"sid"`
-	Path    string    `json:"path"`
-	CartToken string  `json:"cart_token"`
-	Score   int       `json:"score"`
-	Verdict string    `json:"verdict"`
-	Reasons []string  `json:"reasons"`
-	Name    string    `json:"name,omitempty"`   // order name like "#1042", orders only
-	Tagged  bool      `json:"tagged,omitempty"` // set by markTagged once tagsAdd succeeded
+	At        time.Time `json:"at"`
+	Topic     string    `json:"topic"`
+	ID        any       `json:"id"`
+	Shop      string    `json:"shop"`
+	Token     string    `json:"token"`
+	Valid     bool      `json:"token_valid"`
+	SID       string    `json:"sid"`
+	Path      string    `json:"path"`
+	CartToken string    `json:"cart_token"`
+	Score     int       `json:"score"`
+	Verdict   string    `json:"verdict"`
+	Reasons   []string  `json:"reasons"`
+	Name      string    `json:"name,omitempty"`   // order name like "#1042", orders only
+	Tagged    bool      `json:"tagged,omitempty"` // set by markTagged once tagsAdd succeeded
+	Action    string    `json:"action,omitempty"` // would_hold | held | hold_failed | would_block, set by markAction
 }
 
 func handleWebhook(w http.ResponseWriter, r *http.Request) {
@@ -437,12 +421,12 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var p struct {
-		ID             any    `json:"id"`
-		Name           string `json:"name"`
-		Tags           string `json:"tags"`
-		LandingSite    string `json:"landing_site"`
-		CartToken      string `json:"cart_token"`
-		LineItems      []struct {
+		ID          any    `json:"id"`
+		Name        string `json:"name"`
+		Tags        string `json:"tags"`
+		LandingSite string `json:"landing_site"`
+		CartToken   string `json:"cart_token"`
+		LineItems   []struct {
 			VariantID any `json:"variant_id"`
 		} `json:"line_items"`
 		SourceName     string `json:"source_name"`
@@ -493,12 +477,16 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
 		burst := 0
 		store.mu.Lock()
 		for _, c := range checkouts {
-			if c.Topic == "checkouts/create" && !c.Valid && time.Since(c.At) < 10*time.Minute && c.CartToken != p.CartToken {
+			if c.Shop == shopDomain && c.Topic == "checkouts/create" && !c.Valid && time.Since(c.At) < 10*time.Minute && c.CartToken != p.CartToken {
 				burst++
 			}
 		}
 		store.mu.Unlock()
-		if burst >= 2 {
+		if !probeSeen(shopDomain, 24*time.Hour) {
+			// Our script hasn't started a single session for this shop in a day (embed off, blocked, collector
+			// unreachable), so the missing token says nothing about the shopper. Never a verdict, never an action.
+			cl.Verdict, cl.Reasons = "unverified", []string{"probe_not_running"}
+		} else if burst >= 2 {
 			cl.Score, cl.Verdict, cl.Reasons = 100, "bot", []string{"no_browser_token", fmt.Sprintf("tokenless_burst_%d_in_10m", burst+1)}
 		} else {
 			cl.Score, cl.Verdict, cl.Reasons = 60, "suspect", []string{"no_browser_token"}
@@ -523,6 +511,9 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
 				markTagged(cl.Shop, cl.At, cl.ID)
 			}
 		}()
+	}
+	if cl.Verdict == "bot" {
+		goAsync(func() { applyActions(cl) }) // shadow/live prevention, off the response path like tagging
 	}
 	log.Printf("webhook %s id=%s verdict=%s reasons=%v", cl.Topic, idStr(cl.ID), cl.Verdict, cl.Reasons)
 	w.WriteHeader(200)
@@ -563,6 +554,21 @@ func (st *Store) reload(path string) {
 			var w struct{ Checkout checkoutLog }
 			if json.Unmarshal(line, &w) == nil && w.Checkout.At.After(verdictCut) {
 				checkouts = append(checkouts, w.Checkout)
+				if w.Checkout.Valid { // a valid token proves the shop's script was running
+					noteProbeAt(w.Checkout.Shop, w.Checkout.At)
+				}
+			}
+			continue
+		}
+		if bytes.HasPrefix(line, []byte(`{"acted":`)) {
+			var w struct{ Acted actedMark }
+			if json.Unmarshal(line, &w) == nil {
+				for i := len(checkouts) - 1; i >= 0; i-- {
+					if c := &checkouts[i]; c.Shop == w.Acted.Shop && c.At.Equal(w.Acted.At) && idStr(c.ID) == w.Acted.ID {
+						c.Action = w.Acted.Action
+						break
+					}
+				}
 			}
 			continue
 		}
@@ -587,6 +593,7 @@ func (st *Store) reload(path string) {
 			st.order = append(st.order, s.SID)
 		}
 		st.sessions[s.SID] = s
+		noteProbeAt(s.Shop, s.Created)
 	}
 	log.Printf("reloaded %d sessions, %d checkouts", len(st.sessions), len(checkouts))
 }
@@ -612,6 +619,7 @@ func (st *Store) put(s *Session) {
 	st.sessions[s.SID] = s
 	st.order = append(st.order, s.SID)
 	st.mu.Unlock()
+	noteProbeAt(s.Shop, s.Created)
 }
 
 func (st *Store) get(sid string) *Session {
@@ -649,7 +657,20 @@ func (st *Store) janitor() {
 			rewriteSessionsFile(func(s *Session) bool { return s.Created.Before(cut) }, func(c checkoutLog) bool { return c.At.Before(cut) })
 		}
 	}()
+	go func() { // safety net for a missed plan-change webhook
+		for ; ; time.Sleep(time.Hour) {
+			reconcileLiveBlock()
+		}
+	}()
 	for range time.Tick(5 * time.Minute) {
+		pruneProbes()
+		heldMu.Lock()
+		for g, t := range heldOrders {
+			if time.Since(t) > 24*time.Hour {
+				delete(heldOrders, g)
+			}
+		}
+		heldMu.Unlock()
 		cut := time.Now().Add(-2 * time.Hour)
 		st.mu.Lock()
 		keep := st.order[:0]
