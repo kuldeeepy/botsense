@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -177,8 +178,15 @@ func offsiteEntry(landing, source string) bool {
 		return true
 	}
 	u, err := url.Parse(landing)
-	return err == nil && (strings.HasPrefix(u.Path, "/cart/") || strings.HasPrefix(u.Path, "/checkouts/"))
+	return err == nil && (isCartPermalink(u.Path) || strings.HasPrefix(u.Path, "/checkouts/"))
 }
+
+var cartPermalinkRe = regexp.MustCompile(`^/cart/[0-9]+:[0-9]+(,[0-9]+:[0-9]+)*$`)
+
+// isCartPermalink: only /cart/<variant>:<qty>[,<variant>:<qty>...] is a link a shopper clicks. Cart API endpoints
+// (/cart/add.js, /cart/update, ...) are called by scripts, so they are not an off-site entry (RT-26).
+// Takes the parsed path (no query) and is deliberately strict.
+func isCartPermalink(path string) bool { return cartPermalinkRe.MatchString(path) }
 
 // taggable: a tokenless or off-site entry alone is circumstantial (ad-blockers, recovery-email waves), so it is
 // shown on the dashboard but never written onto the merchant's orders and customers.

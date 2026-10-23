@@ -824,3 +824,55 @@ func TestRegressDataRequestIsHonest(t *testing.T) {
 		t.Fatalf("data_request must not claim no data is held: %s", body)
 	}
 }
+
+// RT-26: cart API endpoints are called by scripts; only /cart/<variant>:<qty>[,...] is an off-site permalink.
+func TestRegressCartAPIIsNotAnOffsiteEntry(t *testing.T) {
+	for landing, want := range map[string]bool{"/cart/123:1": true, "/cart/123:1,456:2?x=1": true, "https://s.com/cart/9:2": true,
+		"/cart/add.js": false, "/cart/update.js?x=y": false, "/cart/change.js": false, "/cart/clear.js": false,
+		"/cart/add": false, "/cart/update": false, "/cart/change": false, "/cart/clear": false,
+		"/cart/": false, "/cart/1:1/x": false, "/cart/1:": false, "/cart/a:1": false} {
+		if got := offsiteEntry(landing, "web"); got != want {
+			t.Errorf("offsiteEntry(%q) = %v, want %v", landing, got, want)
+		}
+	}
+	for _, landing := range []string{"/cart/123:1", "/cart/123:1,456:2?x=1"} {
+		setup(t, "free")
+		shop := "perm.myshopify.com"
+		noteProbeAt(shop, time.Now())
+		cl := rtCheckout(t, "checkouts/create", shop, 1, "c1", landing, "web", nil)
+		if cl.Verdict != "unverified" || !strings.HasPrefix(cl.Reasons[0], "no_token_offsite_entry") {
+			t.Errorf("%s: %s %v", landing, cl.Verdict, cl.Reasons)
+		}
+	}
+	for _, landing := range []string{"/cart/add.js", "/cart/update.js?x=y", "/cart/add", "/cart/clear"} {
+		t.Run(landing, func(t *testing.T) {
+			setup(t, "free")
+			shop := "api.myshopify.com"
+			tagged := 0
+			sendTagMutation = func(string, string, string, string) bool { tagged++; return true }
+			cl := rtCheckout(t, "checkouts/create", shop, 1, "c1", landing, "web", nil)
+			if cl.Verdict != "unverified" || len(cl.Reasons) != 1 || cl.Reasons[0] != "probe_not_running" {
+				t.Fatalf("probe off: %s %v", cl.Verdict, cl.Reasons)
+			}
+			noteProbeAt(shop, time.Now())
+			cl = rtCheckout(t, "checkouts/create", shop, 2, "c2", landing, "web", nil)
+			if cl.Verdict != "suspect" || !contains(cl.Reasons, "no_browser_token") {
+				t.Fatalf("probe on: %s %v", cl.Verdict, cl.Reasons)
+			}
+			if blockEligible(cl.Reasons) || taggable(cl.Verdict, cl.Reasons) || tagged != 0 || cl.Tagged {
+				t.Fatalf("tokenless cart API entry must be neither block-eligible nor taggable: %v", cl.Reasons)
+			}
+		})
+	}
+	// A wave of 8 genuine permalinks is still the unchanged offsite_burst rule, and stays non-actionable.
+	setup(t, "free")
+	shop := "wave.myshopify.com"
+	noteProbeAt(shop, time.Now())
+	var cl checkoutLog
+	for i := 1; i <= 10; i++ {
+		cl = rtCheckout(t, "checkouts/create", shop, i, "w"+strconv.Itoa(i), "/cart/77:1", "web", nil)
+	}
+	if cl.Verdict != "suspect" || !contains(cl.Reasons, "offsite_burst") || blockEligible(cl.Reasons) || taggable(cl.Verdict, cl.Reasons) {
+		t.Fatalf("permalink burst: %s %v", cl.Verdict, cl.Reasons)
+	}
+}
