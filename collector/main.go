@@ -15,8 +15,10 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -61,14 +63,14 @@ type Store struct {
 	mu       sync.Mutex
 	sessions map[string]*Session
 	order    []string
-	trapIPs  map[string]time.Time
+	trapIPs  map[string][]time.Time // recent /t/ hits per IP (last 3 kept)
 	log      *os.File
 }
 
 var checkouts []checkoutLog
 
 var (
-	store  = &Store{sessions: map[string]*Session{}, trapIPs: map[string]time.Time{}}
+	store  = &Store{sessions: map[string]*Session{}, trapIPs: map[string][]time.Time{}}
 	secret []byte
 )
 
@@ -80,8 +82,8 @@ func main() {
 		log.Fatal(err)
 	}
 	store.log = f
+	loadShops(dataDir) // before reload: probe health is only restored for installed shops
 	store.reload(filepath.Join(dataDir, "sessions.jsonl"))
-	loadShops(dataDir)
 	go store.janitor()
 	go refreshLists()
 
@@ -120,6 +122,10 @@ func main() {
 	mux.HandleFunc("/healthz", handleHealthz)
 	mux.HandleFunc("/robots.txt", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "User-agent: *\nDisallow: /\n") })
 	mux.HandleFunc("/fp", func(w http.ResponseWriter, r *http.Request) {
+		if !debugOK(r) { // shows the exact JA4/SYN the detector sees: debug key only
+			http.Error(w, "", 404)
+			return
+		}
 		fc := connFrom(r)
 		out := map[string]any{"ua": r.UserAgent()}
 		if fc != nil {
@@ -239,7 +245,8 @@ func handleCollect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	store.mu.Lock()
-	s.JS, s.Collected = in.JS, true
+	oldJS, oldPow, oldCh, oldCol := s.JS, s.PowOK, s.ChallengeState, s.Collected
+	s.JS, s.Collected = sanitizeJS(in.JS), true
 	s.PowOK = checkPow(s.PowSeed, in.Nonce, s.PowBits)
 	switch {
 	case in.CR == "csp":
@@ -253,11 +260,17 @@ func handleCollect(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.ChallengeState = "wrong"
 	}
+	unchanged := oldCol && oldPow == s.PowOK && oldCh == s.ChallengeState && reflect.DeepEqual(oldJS, s.JS)
 	store.mu.Unlock()
-	score(s)
-	store.persist(s)
-	onSessionScored(s)
-	writeJSON(w, map[string]any{"score": s.Score, "verdict": s.Verdict})
+	if !unchanged { // a repeat of the same body must not cost a disk write
+		score(s)
+		store.persist(s)
+		onSessionScored(s)
+	}
+	store.mu.Lock()
+	sc, v := s.Score, s.Verdict
+	store.mu.Unlock()
+	writeJSON(w, map[string]any{"score": sc, "verdict": v})
 }
 
 func handleBehavior(w http.ResponseWriter, r *http.Request) {
@@ -267,37 +280,42 @@ func handleBehavior(w http.ResponseWriter, r *http.Request) {
 	}
 	if json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&in) == nil {
 		if s := store.get(in.SID); s != nil {
+			nb := sanitizeBehavior(in.B)
 			store.mu.Lock()
-			s.Behavior = in.B
+			same := reflect.DeepEqual(s.Behavior, nb)
+			s.Behavior = nb
 			store.mu.Unlock()
-			score(s)
-			store.persist(s)
-			onSessionScored(s)
+			if !same {
+				score(s)
+				store.persist(s)
+				onSessionScored(s)
+			}
 		}
 	}
 	w.WriteHeader(204)
 }
 
 type buyIntent struct {
-	SID, Variant string
-	At           time.Time
-	Used         bool
+	SID, Shop, Variant string
+	At                 time.Time
+	Used               bool
 }
 
 var (
 	intents   []*buyIntent
 	cartLinks = map[string]string{} // checkout cart_token -> session linked through a buy-now intent
+	sidLinks  = map[string]int{}    // session -> checkouts linked to it through intents (max 3, like tokenUse)
 )
 
 // linkedSession returns the session already linked to this checkout, or links it to a fresh buy-now intent.
-func linkedSession(cartToken string, variants []string) *Session {
+func linkedSession(shop, cartToken string, variants []string) *Session {
 	store.mu.Lock()
 	sid, ok := cartLinks[cartToken]
 	store.mu.Unlock()
 	if ok {
 		return store.get(sid)
 	}
-	s := matchIntent(variants)
+	s := matchIntent(shop, variants)
 	if s != nil && cartToken != "" {
 		store.mu.Lock()
 		cartLinks[cartToken] = s.SID
@@ -322,28 +340,53 @@ func handleBuyNow(w http.ResponseWriter, r *http.Request) {
 				in.SID = last.SID
 			}
 		}
-		intents = append(intents, &buyIntent{SID: in.SID, Variant: clip(in.Variant, 30), At: time.Now()})
-		if len(intents) > 1000 {
-			intents = intents[len(intents)-1000:]
+		// An intent only counts for the shop it came from: the session's, else the page's Origin.
+		shop := ""
+		if s := store.sessions[in.SID]; s != nil {
+			shop = strings.ToLower(s.Shop)
+		}
+		if shop == "" {
+			if u, err := url.Parse(r.Header.Get("Origin")); err == nil && strings.HasSuffix(u.Hostname(), ".myshopify.com") {
+				shop = strings.ToLower(u.Hostname())
+			}
+		}
+		fresh := in.SID != "" && shop != "" && in.Variant != ""
+		for _, o := range intents { // one intent per session per 3 minutes
+			if fresh && o.SID == in.SID && time.Since(o.At) < 3*time.Minute {
+				fresh = false
+			}
+		}
+		if fresh && store.sessions[in.SID] != nil {
+			intents = append(intents, &buyIntent{SID: in.SID, Shop: shop, Variant: clip(in.Variant, 30), At: time.Now()})
+			if len(intents) > 1000 {
+				intents = intents[len(intents)-1000:]
+			}
 		}
 		store.mu.Unlock()
 	}
 	w.WriteHeader(204)
 }
 
-// matchIntent finds an unused buy-now intent for one of these variants from the last 3 minutes.
-func matchIntent(variants []string) *Session {
+// matchIntent finds an unused buy-now intent of this shop for one of these variants from the last 3 minutes.
+// An exact, non-empty variant is required, and one session links to at most 3 checkouts.
+func matchIntent(shop string, variants []string) *Session {
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	shop = strings.ToLower(shop)
 	for i := len(intents) - 1; i >= 0; i-- {
 		in := intents[i]
-		if in.Used || time.Since(in.At) > 3*time.Minute {
+		if in.Used || in.Shop != shop || in.Variant == "" || time.Since(in.At) > 3*time.Minute {
 			continue
 		}
 		for _, v := range variants {
-			if v != "" && (in.Variant == v || in.Variant == "") {
+			if v == in.Variant {
+				s := store.sessions[in.SID]
+				if s == nil || sidLinks[in.SID] >= 3 {
+					continue
+				}
 				in.Used = true
-				return store.sessions[in.SID]
+				sidLinks[in.SID]++
+				return s
 			}
 		}
 	}
@@ -358,20 +401,24 @@ func handleTrap(w http.ResponseWriter, r *http.Request) {
 
 // App proxy: /apps/bs/* on the shop is forwarded here by Shopify (through Caddy).
 func handleProxy(w http.ResponseWriter, r *http.Request) {
-	if !verifyProxySig(r.URL.Query()) {
+	if !verifyProxySig(r.URL.Query()) || !freshProxyTimestamp(r.URL.Query()) {
 		http.Error(w, "", 401)
 		return
 	}
 	if strings.Contains(r.URL.Path, "/t/") {
-		ip := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-For"), ",")[0])
+		ip := lastForwarded(r) // the entry our proxy appended; earlier ones are client-supplied
 		store.trap(ip)
 		log.Printf("proxy trap hit ip=%s ua=%q", ip, r.UserAgent())
 	}
 	w.WriteHeader(404)
 }
 
+func debugOK(r *http.Request) bool {
+	return os.Getenv("BS_DEBUG_KEY") != "" && hmac.Equal([]byte(r.URL.Query().Get("key")), []byte(os.Getenv("BS_DEBUG_KEY")))
+}
+
 func handleDebug(w http.ResponseWriter, r *http.Request) {
-	if !hmac.Equal([]byte(r.URL.Query().Get("key")), []byte(os.Getenv("BS_DEBUG_KEY"))) || os.Getenv("BS_DEBUG_KEY") == "" {
+	if !debugOK(r) {
 		http.Error(w, "", 404)
 		return
 	}
@@ -422,6 +469,10 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "", 401)
 		return
 	}
+	if webhookSeen(r.Header.Get("X-Shopify-Webhook-Id")) { // Shopify redelivers; replays must not re-judge or re-tag
+		w.WriteHeader(200)
+		return
+	}
 	var p struct {
 		ID          any    `json:"id"`
 		Name        string `json:"name"`
@@ -460,6 +511,9 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
 		if s := store.get(sid); s != nil {
 			cl.Score, cl.Verdict, cl.Reasons = checkoutScore(s)
 			cl.Path = s.Path
+		} else if m, ok := recallVerdict(sid); ok {
+			// The page session aged out of memory, but waiting must not erase what we saw: keep its last verdict.
+			cl.Score, cl.Verdict, cl.Reasons = m.Score, m.Verdict, append(append([]string(nil), m.Reasons...), "session_expired")
 		} else {
 			cl.Verdict, cl.Reasons = "unverified", []string{"session_expired"}
 		}
@@ -471,13 +525,26 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
 	} else if topic := r.Header.Get("X-Shopify-Topic"); topic == "customers/create" && !strings.Contains(p.Tags, "newsletter") {
 		// Customers created by checkout or the admin are judged through their checkout, not here.
 		cl.Verdict, cl.Reasons = "not_evaluated", []string{"not_a_storefront_form"}
-	} else if s := linkedSession(p.CartToken, variantIDs(p.LineItems)); s != nil && strings.HasPrefix(r.Header.Get("X-Shopify-Topic"), "checkouts/") {
+	} else if s := linkedSession(shopDomain, p.CartToken, variantIDs(p.LineItems)); s != nil && strings.HasPrefix(r.Header.Get("X-Shopify-Topic"), "checkouts/") {
 		cl.SID, cl.Path = s.SID, s.Path
 		cl.Score, cl.Verdict, cl.Reasons = checkoutScore(s)
 		cl.Reasons = append([]string{"linked_buy_now_intent"}, cl.Reasons...)
-	} else if strings.HasPrefix(p.LandingSite, "/cart/") || strings.Contains(p.LandingSite, "/checkouts/") || (p.SourceName != "" && p.SourceName != "web") {
+	} else if offsiteEntry(p.LandingSite, p.SourceName) {
 		// Cart links from emails/ads, recovery emails and other channels skip the storefront, so a missing token proves nothing.
 		cl.Verdict, cl.Reasons = "unverified", []string{"no_token_offsite_entry:" + clip(p.LandingSite, 60) + ":" + p.SourceName}
+		// ...but a wave of them on one shop is worth a label (never a tag or an action: recovery emails go out in waves).
+		n := 0
+		store.mu.Lock()
+		for _, c := range checkouts {
+			if c.Shop == shopDomain && c.Topic == "checkouts/create" && !c.Valid && time.Since(c.At) < 10*time.Minute && c.CartToken != p.CartToken &&
+				len(c.Reasons) > 0 && strings.HasPrefix(c.Reasons[0], "no_token_offsite_entry") {
+				n++
+			}
+		}
+		store.mu.Unlock()
+		if n >= 8 {
+			cl.Score, cl.Verdict, cl.Reasons = 60, "suspect", append(cl.Reasons, "offsite_burst")
+		}
 	} else {
 		// No token: our script never ran before this checkout. One alone could be a very fast human,
 		// so it is "suspect"; a burst of them is how cart-API bot attacks look.
@@ -494,7 +561,8 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
 			// unreachable), so the missing token says nothing about the shopper. Never a verdict, never an action.
 			cl.Verdict, cl.Reasons = "unverified", []string{"probe_not_running"}
 		} else if burst >= 2 {
-			cl.Score, cl.Verdict, cl.Reasons = 100, "bot", []string{"no_browser_token", fmt.Sprintf("tokenless_burst_%d_in_10m", burst+1)}
+			// A missing token alone is never proof (ad-blockers, privacy browsers), so a burst caps at "suspect".
+			cl.Score, cl.Verdict, cl.Reasons = 65, "suspect", []string{"no_browser_token", fmt.Sprintf("tokenless_burst_%d_in_10m", burst+1)}
 		} else {
 			cl.Score, cl.Verdict, cl.Reasons = 60, "suspect", []string{"no_browser_token"}
 		}
@@ -512,7 +580,7 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	store.mu.Unlock()
 	// Tag after the entry is logged so markTagged can find it.
-	if gid := resourceGID(cl.Topic, cl.ID); gid != "" && (cl.Verdict == "bot" || cl.Verdict == "suspect") {
+	if gid := resourceGID(cl.Topic, cl.ID); gid != "" && taggable(cl.Verdict, cl.Reasons) {
 		go func() { // async, never blocks the webhook response
 			if tagResource(cl.Shop, gid, cl.Verdict) {
 				markTagged(cl.Shop, cl.At, cl.ID)
@@ -522,7 +590,7 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
 	if cl.Verdict == "bot" {
 		goAsync(func() { applyActions(cl) }) // shadow/live prevention, off the response path like tagging
 	}
-	log.Printf("webhook %s id=%s verdict=%s reasons=%v", cl.Topic, idStr(cl.ID), cl.Verdict, cl.Reasons)
+	log.Printf("webhook %s id=%s verdict=%s reasons=%q", cl.Topic, idStr(cl.ID), cl.Verdict, cl.Reasons) // %q: landing_site is client-controlled
 	w.WriteHeader(200)
 }
 
@@ -561,7 +629,7 @@ func (st *Store) reload(path string) {
 			var w struct{ Checkout checkoutLog }
 			if json.Unmarshal(line, &w) == nil && w.Checkout.At.After(verdictCut) {
 				checkouts = append(checkouts, w.Checkout)
-				if w.Checkout.Valid { // a valid token proves the shop's script was running
+				if w.Checkout.Valid && shopGet(strings.ToLower(w.Checkout.Shop)) != nil { // a valid token proves an installed shop's script ran
 					noteProbeAt(w.Checkout.Shop, w.Checkout.At)
 				}
 			}
@@ -600,7 +668,9 @@ func (st *Store) reload(path string) {
 			st.order = append(st.order, s.SID)
 		}
 		st.sessions[s.SID] = s
-		noteProbeAt(s.Shop, s.Created)
+		if shopGet(strings.ToLower(s.Shop)) != nil {
+			noteProbeAt(s.Shop, s.Created)
+		}
 	}
 	log.Printf("reloaded %d sessions, %d checkouts", len(st.sessions), len(checkouts))
 }
@@ -616,6 +686,8 @@ type taggedMark struct {
 	ID   string    `json:"id"`
 }
 
+const maxSessionsPerIP = 300
+
 func (st *Store) put(s *Session) {
 	st.mu.Lock()
 	// Hard cap so a flood of fake sessions can't exhaust memory.
@@ -623,10 +695,27 @@ func (st *Store) put(s *Session) {
 		delete(st.sessions, st.order[0])
 		st.order = st.order[1:]
 	}
+	// One address can't hold more than 300 live sessions: its oldest goes first, so a flood from one IP
+	// only ever evicts that IP's own sessions (and a new real visitor behind a shared IP still gets one).
+	n, oldest := 0, ""
+	for id, o := range st.sessions {
+		if o.IP == s.IP {
+			n++
+			if oldest == "" || o.Created.Before(st.sessions[oldest].Created) {
+				oldest = id
+			}
+		}
+	}
+	if n >= maxSessionsPerIP {
+		delete(st.sessions, oldest)
+	}
 	st.sessions[s.SID] = s
 	st.order = append(st.order, s.SID)
 	st.mu.Unlock()
-	noteProbeAt(s.Shop, s.Created)
+	// Only installed shops count as "probe running": a spoofed shop name must not switch judging on for a victim.
+	if shopGet(strings.ToLower(s.Shop)) != nil {
+		noteProbeAt(s.Shop, s.Created)
+	}
 }
 
 func (st *Store) get(sid string) *Session {
@@ -635,17 +724,43 @@ func (st *Store) get(sid string) *Session {
 	return st.sessions[sid]
 }
 
+const maxTrapIPs = 10000
+
 func (st *Store) trap(ip string) {
 	st.mu.Lock()
-	st.trapIPs[ip] = time.Now()
-	st.mu.Unlock()
+	defer st.mu.Unlock()
+	if _, ok := st.trapIPs[ip]; !ok && len(st.trapIPs) >= maxTrapIPs {
+		st.pruneTrapsLocked()
+		if len(st.trapIPs) >= maxTrapIPs {
+			return
+		}
+	}
+	h := append(st.trapIPs[ip], time.Now())
+	if len(h) > 3 {
+		h = h[len(h)-3:]
+	}
+	st.trapIPs[ip] = h
 }
 
-func (st *Store) trapped(ip string) bool {
+// trapped returns how many honeypot hits this IP made in the last hour (at most 3 are kept).
+func (st *Store) trapped(ip string) int {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	t, ok := st.trapIPs[ip]
-	return ok && time.Since(t) < time.Hour
+	n := 0
+	for _, t := range st.trapIPs[ip] {
+		if time.Since(t) < time.Hour {
+			n++
+		}
+	}
+	return n
+}
+
+func (st *Store) pruneTrapsLocked() {
+	for ip, h := range st.trapIPs {
+		if time.Since(h[len(h)-1]) > time.Hour {
+			delete(st.trapIPs, ip)
+		}
+	}
 }
 
 func (st *Store) persist(s *Session) {
@@ -682,16 +797,20 @@ func (st *Store) janitor() {
 		st.mu.Lock()
 		keep := st.order[:0]
 		for _, id := range st.order {
-			if s := st.sessions[id]; s != nil && s.Created.Before(cut) {
-				delete(st.sessions, id)
+			if s := st.sessions[id]; s == nil || s.Created.Before(cut) { // nil: evicted or redacted earlier
+				if s != nil {
+					delete(st.sessions, id)
+				}
 			} else {
 				keep = append(keep, id)
 			}
 		}
 		st.order = keep
-		for ip, t := range st.trapIPs {
-			if time.Since(t) > time.Hour {
-				delete(st.trapIPs, ip)
+		st.pruneTrapsLocked()
+		pruneMemosLocked()
+		for sid := range sidLinks {
+			if st.sessions[sid] == nil {
+				delete(sidLinks, sid)
 			}
 		}
 		for sid, m := range tokenCarts {
@@ -782,7 +901,9 @@ func limit(name string, perMin int, h http.HandlerFunc) http.HandlerFunc {
 // Only storefronts may read our responses; scripts can still call us, which is what the scoring is for.
 func cors(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if o := r.Header.Get("Origin"); strings.HasSuffix(o, ".myshopify.com") || (o != "" && strings.Contains(","+os.Getenv("BS_ORIGINS")+",", ","+o+",")) {
+		// These endpoints take no cookies and return nothing secret, so any https storefront (custom domains
+		// included) may read them; the token only proves the script ran, and scripts can call us anyway.
+		if o := r.Header.Get("Origin"); strings.HasPrefix(o, "https://") || (o != "" && strings.Contains(","+os.Getenv("BS_ORIGINS")+",", ","+o+",")) {
 			w.Header().Set("Access-Control-Allow-Origin", o)
 			w.Header().Set("Vary", "Origin")
 		}

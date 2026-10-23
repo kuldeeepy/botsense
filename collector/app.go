@@ -704,6 +704,11 @@ func currentSettings(shop string) map[string]any {
 // handleAppHome serves the static App Bridge page. Shopify passes id_token as a query param on the
 // embedded app's first load; we use it to run token exchange without waiting for an API call.
 func handleAppHome(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Content-Security-Policy", "frame-ancestors https://admin.shopify.com https://*.myshopify.com")
+	h.Set("Strict-Transport-Security", "max-age=31536000")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
 	if r.URL.Path != "/app" && r.URL.Path != "/app/" {
 		http.NotFound(w, r)
 		return
@@ -720,11 +725,8 @@ func handleAppHome(w http.ResponseWriter, r *http.Request) {
 // ---- health ----
 
 func handleHealthz(w http.ResponseWriter, r *http.Request) {
-	store.mu.Lock()
-	n := len(store.sessions)
-	store.mu.Unlock()
-	days := certDaysLeft()
-	out := map[string]any{"sessions": n, "uptime_s": int(time.Since(startTime).Seconds()), "cert_days_left": days}
+	days := certDaysLeft() // the uptime monitor reads this field; session count and uptime stay private
+	out := map[string]any{"cert_days_left": days}
 	if days < 7 {
 		w.WriteHeader(503)
 	}

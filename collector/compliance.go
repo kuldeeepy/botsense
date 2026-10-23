@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // handleCompliance serves Shopify's three mandatory privacy webhooks.
@@ -33,15 +34,16 @@ func handleCompliance(w http.ResponseWriter, r *http.Request) {
 	topic := r.Header.Get("X-Shopify-Topic")
 	switch topic {
 	case "customers/data_request":
-		// We don't store any customer-identifying data (no email, no name, no address) — checkoutLog
-		// only ever holds shop domain, order/customer id, bot-detection score and reasons. Nothing to export.
+		// We hold no name, email or address, but we do hold an IP address, user agent, a browser id and verdict
+		// records for 30 days; say so rather than claim there is nothing.
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"personal_data_held":"BotSense holds no name, email or address. For storefront visits and orders it holds the visitor's IP address, user agent, a random browser id, device and behaviour signals and the resulting bot verdict records, kept for 30 days and then deleted."}`)
 	case "customers/redact":
 		redactOrders(p.ShopDomain, p.OrdersToRedact)
 	case "shop/redact":
 		redactShop(p.ShopDomain)
 	}
 	log.Printf("compliance webhook %s shop=%s", topic, p.ShopDomain)
-	w.WriteHeader(200)
 }
 
 // redactOrders drops any checkoutLog/order record for the listed order ids, for this shop.
@@ -59,12 +61,33 @@ func redactOrders(shop string, orderIDs []float64) {
 			sids[c.SID] = true
 		}
 	}
+	store.mu.Unlock()
+	// The same visitor's other page sessions (same browser id) hold the same IP/UA, so they go too. Sessions
+	// that already left memory are still on disk, so read their browser ids from there.
+	vids := map[string]bool{}
+	store.mu.Lock()
 	for sid := range sids {
-		delete(store.sessions, sid)
+		if s := store.sessions[sid]; s != nil && s.VID != "" {
+			vids[s.VID] = true
+		}
+	}
+	store.mu.Unlock()
+	rewriteSessionsFile(func(s *Session) bool {
+		if sids[s.SID] && s.VID != "" {
+			vids[s.VID] = true
+		}
+		return false
+	}, func(checkoutLog) bool { return false })
+	store.mu.Lock()
+	for sid, s := range store.sessions {
+		if sids[sid] || (s.VID != "" && vids[s.VID]) {
+			delete(store.sessions, sid)
+			delete(verdictMemos, sid)
+		}
 	}
 	store.mu.Unlock()
 	scrubLog(match)
-	rewriteSessionsFile(func(s *Session) bool { return sids[s.SID] }, func(checkoutLog) bool { return false })
+	rewriteSessionsFile(func(s *Session) bool { return sids[s.SID] || (s.VID != "" && vids[s.VID]) }, func(checkoutLog) bool { return false })
 }
 
 // idStr prints Shopify ids the same way whether they arrived as JSON numbers or strings.
@@ -89,6 +112,7 @@ func redactShop(shop string) {
 	for _, sid := range store.order {
 		if s := store.sessions[sid]; s != nil && s.Shop == shop {
 			delete(store.sessions, sid)
+			delete(verdictMemos, sid)
 			continue
 		}
 		keepOrder = append(keepOrder, sid)
@@ -131,9 +155,24 @@ func rewriteSessionsFile(dropSession func(*Session) bool, dropCheckout func(chec
 	var buf bytes.Buffer
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 1<<20), 1<<20)
+lines:
 	for sc.Scan() {
 		line := append([]byte(nil), sc.Bytes()...)
-		if bytes.HasPrefix(line, []byte(`{"checkout":`)) {
+		if bytes.HasPrefix(line, []byte(`{"tagged":`)) || bytes.HasPrefix(line, []byte(`{"acted":`)) {
+			// Marks carry the shop, order id and time, so they follow the same rules as the checkout entry.
+			var m map[string]struct {
+				Shop string    `json:"shop"`
+				At   time.Time `json:"at"`
+				ID   string    `json:"id"`
+			}
+			if json.Unmarshal(line, &m) == nil {
+				for _, x := range m {
+					if dropCheckout(checkoutLog{Shop: x.Shop, At: x.At, ID: x.ID}) {
+						continue lines
+					}
+				}
+			}
+		} else if bytes.HasPrefix(line, []byte(`{"checkout":`)) {
 			var wrap struct{ Checkout checkoutLog }
 			if json.Unmarshal(line, &wrap) == nil && dropCheckout(wrap.Checkout) {
 				continue

@@ -2,36 +2,37 @@
 
 Source review of the collector, probe and checkout Function, plus 32 live probes (of a 150 budget) against the
 owner's own collector, all tagged `bench=redteam-*`. Proof-of-concept tests: `collector/redteam_test.go`
-(gated; run `cd collector && REDTEAM=1 go test -run RedTeam ./...`, 18 fail = 18 confirmed flaws; plain
-`go test ./...` stays green). Live probes: `bench/redteam/probes.py`.
+(gated; run `cd collector && REDTEAM=1 go test -run RedTeam ./...`; plain `go test ./...` stays green).
+Fixed findings were converted to ungated `TestRegress...` tests in `collector/regress_test.go`; only the PoCs for
+RT-05 and RT-09 remain gated and failing. Live probes: `bench/redteam/probes.py`.
 
 Counts: 1 Critical, 8 High, 9 Medium, 5 Low, 2 Info.
 
 | ID | Sev | Area | Summary | Status |
 |---|---|---|---|---|
-| RT-01 | Critical | Scoring false positives | `same_stack_N_ips` and `velocity_ip` fire on ordinary traffic, across all shops | CONFIRMED-by-test |
+| RT-01 | Critical | Scoring false positives | `same_stack_N_ips` and `velocity_ip` fire on ordinary traffic, across all shops | FIXED (regression test: TestRegressSameStackReputationHitsOrdinaryChromeTraffic, TestRegressReputationIsPerShopAndNeverStrongAlone) |
 | RT-02 | High | Checkout Function | Blocks only token-carrying bots; dropping `_bs`, API carts or fast checkout bypass it | CODE-READ-ONLY |
-| RT-03 | High | Labelling evasion | `/cart/` permalinks, non-`web` `source_name` and `Contains("/checkouts/")` skip judging | CONFIRMED-by-test |
-| RT-04 | High | Labelling evasion | `/bn` intents are unauthenticated and unlimited; one human session launders bot checkouts | CONFIRMED-by-test |
+| RT-03 | High | Labelling evasion | `/cart/` permalinks, non-`web` `source_name` and `Contains("/checkouts/")` skip judging | FIXED (regression test: TestRegressLandingSiteQueryEvadesTokenlessVerdict, TestRegressOffsiteEntryBurstIsLabelled) |
+| RT-04 | High | Labelling evasion | `/bn` intents are unauthenticated and unlimited; one human session launders bot checkouts | FIXED (regression test: TestRegressBuyNowIntentReuseLaundersBotCheckouts, TestRegressBuyNowIntentRules) |
 | RT-05 | High | Probe integrity | Forged telemetry works without a browser; the layout challenge is solvable by regex | CONFIRMED-by-test |
-| RT-06 | High | False positives | `worker_mismatch_*` and `token_reused` are block-eligible but extensions and multi-tab shoppers cause them | CONFIRMED-by-test |
-| RT-07 | High | False positives | A tokenless burst labels real orders `bot` and tags them | CONFIRMED-by-test |
-| RT-08 | High | CORS | Custom-domain storefronts cannot read `/s`, so they get no token | CONFIRMED-live |
+| RT-06 | High | False positives | `worker_mismatch_*` and `token_reused` are block-eligible but extensions and multi-tab shoppers cause them | FIXED (regression test: TestRegressWorkerMismatchFromExtensionIsBlockEligible, TestRegressBlockEligibleNeedsTwoOfTheWeakerProofs) |
+| RT-07 | High | False positives | A tokenless burst labels real orders `bot` and tags them | FIXED (regression test: TestRegressTokenlessRealShoppersBurstToBot) |
+| RT-08 | High | CORS | Custom-domain storefronts cannot read `/s`, so they get no token | FIXED (regression test: TestRegressCORSEchoesAnyHTTPSOrigin) |
 | RT-09 | High | Token binding | Token not bound to cart or shopper; framing and holding victim orders | CONFIRMED-by-test (collector), SPECULATIVE (injection) |
-| RT-10 | Medium | Cross-shop | `/bn` intents are not shop-scoped | CONFIRMED-by-test |
-| RT-11 | Medium | Honeypot | `/t/` is unauthenticated; `honeypot_ip` is HARD for every session on that IP for 1 hour | CONFIRMED-by-test |
-| RT-12 | Medium | Honeypot | `handleProxy` trusts the first `X-Forwarded-For` entry | CONFIRMED-by-test (Caddy chain unverified) |
-| RT-13 | Medium | Block list | 200 junk sessions naming a shop evict the real bot sid from `blocked_sids` | CONFIRMED-by-test |
-| RT-14 | Medium | Probe health | One `POST /s` naming a shop turns tokenless judging on; 5000 fake shops fill `probeLast` | CONFIRMED-by-test, CONFIRMED-live |
-| RT-15 | Medium | Evasion | Wait over 2 hours, session expires, verdict is "unverified" | CONFIRMED-by-test |
-| RT-16 | Medium | Availability | `/b` rewrites the whole client-controlled session (about 17 KB per call) to disk; RAM holds up to 100k sessions | CONFIRMED-by-test (write size), CODE-READ-ONLY (memory) |
-| RT-17 | Medium | Privacy | 30-day purge keeps `tagged` and `acted` lines forever; redact leaves sibling sessions; `data_request` and policy gaps | CONFIRMED-by-test |
-| RT-18 | Medium | App review | `/app/` has no `frame-ancestors` CSP, HSTS or `X-Content-Type-Options` | CONFIRMED-live |
-| RT-19 | Low | Info leak | `/fp` shows the exact JA4/SYN the detector sees; `/healthz` leaks session count and uptime | CONFIRMED-live |
+| RT-10 | Medium | Cross-shop | `/bn` intents are not shop-scoped | FIXED (regression test: TestRegressBuyNowIntentFramesOtherShopsShopper) |
+| RT-11 | Medium | Honeypot | `/t/` is unauthenticated; `honeypot_ip` is HARD for every session on that IP for 1 hour | FIXED (regression test: TestRegressTrappedSharedIPLabelsInnocentShoppersBot) |
+| RT-12 | Medium | Honeypot | `handleProxy` trusts the first `X-Forwarded-For` entry | FIXED (regression test: TestRegressProxyTrapUsesRightmostXFF) |
+| RT-13 | Medium | Block list | 200 junk sessions naming a shop evict the real bot sid from `blocked_sids` | FIXED (regression test: TestRegressBlockListFlushedByJunkSessions, TestRegressBlockRegistrationCappedPerIP) |
+| RT-14 | Medium | Probe health | One `POST /s` naming a shop turns tokenless judging on; 5000 fake shops fill `probeLast` | FIXED (regression test: TestRegressSpoofedSessionTurnsOnTokenlessJudgement, TestRegressProbeHealthOnlyForInstalledShops) |
+| RT-15 | Medium | Evasion | Wait over 2 hours, session expires, verdict is "unverified" | FIXED (regression test: TestRegressExpiredSessionTokenIsAFreePass) |
+| RT-16 | Medium | Availability | `/b` rewrites the whole client-controlled session (about 17 KB per call) to disk; RAM holds up to 100k sessions | FIXED (regression test: TestRegressBehaviorEndpointWriteAmplification, TestRegressSanitizersAndNoRewriteWhenUnchanged, TestRegressPerIPSessionCap) |
+| RT-17 | Medium | Privacy | 30-day purge keeps `tagged` and `acted` lines forever; redact leaves sibling sessions; `data_request` and policy gaps | FIXED (regression test: TestRegressRetentionPurgeMissesMarkLines, TestRegressRetentionAndRedactMarks, TestRegressCustomerRedactRemovesSiblingSessionsEvenOnDisk, TestRegressDataRequestIsHonest) |
+| RT-18 | Medium | App review | `/app/` has no `frame-ancestors` CSP, HSTS or `X-Content-Type-Options` | FIXED (regression test: TestRegressAppHomeSecurityHeaders) |
+| RT-19 | Low | Info leak | `/fp` shows the exact JA4/SYN the detector sees; `/healthz` leaks session count and uptime | FIXED (regression test: TestRegressDebugKeyGatesFP, TestRegressHealthzHidesInternals) |
 | RT-20 | Low | Evasion | Relay deletes network evidence, Tor caps it; lists are IPv4-only | CODE-READ-ONLY |
-| RT-21 | Low | Merchant UX | `bs.js` replaces the checkout click with `location.href` and drops form state | CODE-READ-ONLY |
+| RT-21 | Low | Merchant UX | `bs.js` replaces the checkout click with `location.href` and drops form state | FIXED (probe re-dispatches the click; `node --check` only, not browser-tested) |
 | RT-22 | Low | Lifecycle | Stale `mode` and `blocked_sids` metafields; 10-minute plan cache; policy says "six hours" | CODE-READ-ONLY |
-| RT-23 | Low | Hardening | No webhook dedupe or replay guard; proxy signature has no timestamp check; `landing_site` logged with `%v` | CODE-READ-ONLY |
+| RT-23 | Low | Hardening | No webhook dedupe or replay guard; proxy signature has no timestamp check; `landing_site` logged with `%v` | FIXED (regression test: TestRegressWebhookDedupeByID, TestRegressProxyTimestampWindow) |
 | RT-24 | Info | Edge | Caddy returns 200 `ok` for any unknown path on :443 | CONFIRMED-live |
 | RT-25 | Info | Held up | Auth, HMAC, JWT, debug isolation, bench key and input limits all held | CONFIRMED-live / CODE-READ |
 

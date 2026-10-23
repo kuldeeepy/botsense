@@ -214,10 +214,23 @@ func TestDowngradeImmediatelyLabelsAndResets(t *testing.T) {
 }
 
 func TestBlockEligibleAllowlist(t *testing.T) {
-	for _, r := range []string{"HARD:webdriver", "HARD:ua_headless", "HARD:dead_center_mouse_clicks", "HARD:visit_dead_center_mouse_clicks",
-		"HARD:token_reused_on_5_carts", "HARD:worker_mismatch_ua,tz", "HARD:challenge_wrong"} {
+	// one of these alone is enough
+	for _, r := range []string{"HARD:webdriver", "HARD:ua_headless", "HARD:challenge_wrong"} {
 		if !blockEligible([]string{"network:x(+30)", r}) {
 			t.Errorf("%s should be eligible", r)
+		}
+	}
+	// these can happen to honest shoppers (extensions, multi-tab carts, assistive input): one is not enough, two different ones are
+	weak := []string{"HARD:dead_center_mouse_clicks", "HARD:visit_dead_center_mouse_clicks", "HARD:token_reused_on_5_carts", "HARD:worker_mismatch_ua,tz"}
+	for i, r := range weak {
+		if blockEligible([]string{"network:x(+30)", r}) {
+			t.Errorf("%s alone must not be eligible", r)
+		}
+		for _, r2 := range weak[i+1:] {
+			same := strings.Contains(r, "dead_center") && strings.Contains(r2, "dead_center")
+			if blockEligible([]string{r, r2}) == same {
+				t.Errorf("%s + %s: eligible=%v", r, r2, !same)
+			}
 		}
 	}
 	for _, r := range []string{"no_browser_token", "tokenless_burst_3_in_10m", "HARD:no_interaction_before_checkout", "HARD:honeypot_ip",
@@ -522,8 +535,8 @@ func TestTokenlessBurstIsPerShop(t *testing.T) {
 	if last.Shop != "b.myshopify.com" || last.Verdict != "suspect" || len(last.Reasons) != 1 {
 		t.Fatalf("shop B inherited A's burst: %+v", last)
 	}
-	// and A itself does burst
-	if a := checkouts[4]; a.Verdict != "bot" {
+	// and A itself does burst, but a missing token alone never goes past "suspect"
+	if a := checkouts[4]; a.Verdict != "suspect" || !contains(a.Reasons, "tokenless_burst_5_in_10m") {
 		t.Fatalf("shop A burst lost: %+v", a)
 	}
 }

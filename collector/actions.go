@@ -70,15 +70,25 @@ func strongReason(r string) bool {
 	return strings.HasPrefix(r, "HARD:token_reused_on_") || strings.HasPrefix(r, "HARD:worker_mismatch_")
 }
 
-// blockEligible reports whether the reasons hold at least one strong proof. A strong proof always makes the
-// verdict "bot" (see score.go), and callers also require verdict == "bot".
+// blockEligible reports whether the reasons justify acting. Webdriver, a headless UA and a wrong layout answer
+// are things no honest browser produces, so one is enough. worker_mismatch (privacy extensions patch only the
+// main world), token_reuse (multi-tab shoppers) and dead-centre clicks can happen to honest shoppers, so two
+// different ones are needed. Callers also require verdict == "bot".
 func blockEligible(reasons []string) bool {
+	fams := map[string]bool{}
 	for _, r := range reasons {
-		if strongReason(r) {
+		switch {
+		case r == "HARD:webdriver", r == "HARD:ua_headless", r == "HARD:challenge_wrong":
 			return true
+		case strings.HasPrefix(r, "HARD:worker_mismatch_"):
+			fams["worker"] = true
+		case strings.HasPrefix(r, "HARD:token_reused_on_"):
+			fams["token"] = true
+		case r == "HARD:dead_center_mouse_clicks", r == "HARD:visit_dead_center_mouse_clicks":
+			fams["center"] = true
 		}
 	}
-	return false
+	return len(fams) >= 2
 }
 
 // ---- Admin GraphQL ----
@@ -367,16 +377,53 @@ type blockState struct {
 var (
 	blockMu       sync.Mutex
 	blocked       = map[string]*blockState{}
+	regIPs        = map[string]*regCount{} // client IP -> registrations this hour (bounded)
 	blockWriteGap = 10 * time.Second
 	// one writer at a time so a stale mode can't land after a newer one
 	syncMu sync.Mutex
 )
+
+type regCount struct {
+	n     int
+	since time.Time
+}
+
+const (
+	maxRegPerIP = 5
+	maxRegIPs   = 10000
+)
+
+// regAllowed counts one registration for this IP: at most 5 per hour, so junk sessions from one address cannot
+// push the real bot sids out of the 200-entry list. Caller holds blockMu.
+func regAllowed(ip string) bool {
+	c := regIPs[ip]
+	if c == nil || time.Since(c.since) > time.Hour {
+		if c == nil && len(regIPs) >= maxRegIPs {
+			for k, v := range regIPs {
+				if time.Since(v.since) > time.Hour {
+					delete(regIPs, k)
+				}
+			}
+			if len(regIPs) >= maxRegIPs {
+				regIPs = map[string]*regCount{}
+			}
+		}
+		c = &regCount{since: time.Now()}
+		regIPs[ip] = c
+	}
+	c.n++
+	return c.n <= maxRegPerIP
+}
 
 // registerBlock adds a bot sid to the shop's list and schedules a (coalesced) metafield write.
 // Only installed shops get state, so a spoofed shop name in a session cannot grow the map.
 func registerBlock(shop, sid string) {
 	if shopGet(shop) == nil || sid == "" {
 		return
+	}
+	ip := ""
+	if s := store.get(sid); s != nil {
+		ip = s.IP
 	}
 	blockMu.Lock()
 	st := blocked[shop]
@@ -389,6 +436,10 @@ func registerBlock(shop, sid string) {
 			blockMu.Unlock()
 			return
 		}
+	}
+	if ip != "" && !regAllowed(ip) {
+		blockMu.Unlock()
+		return
 	}
 	st.list = append(st.list, blockEntry{SID: sid, At: time.Now().Unix()})
 	if len(st.list) > maxBlocked {
