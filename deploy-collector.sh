@@ -3,4 +3,10 @@
 set -e
 cd "$(dirname "$0")/collector"
 rsync -az -e "ssh -i ~/.ssh/oracle-personal" ./ ubuntu@100.86.128.97:~/botsense/collector/
-ssh -i ~/.ssh/oracle-personal ubuntu@100.86.128.97 'cd ~/botsense/collector && /usr/local/go/bin/go vet ./... && /usr/local/go/bin/go build -o botsense . && sudo install -m 755 botsense /usr/local/bin/botsense && sudo systemctl restart botsense && sleep 1 && systemctl is-active botsense'
+ssh -i ~/.ssh/oracle-personal ubuntu@100.86.128.97 'cd ~/botsense/collector && /usr/local/go/bin/go vet ./... && /usr/local/go/bin/go build -o botsense . && sudo cp -f /usr/local/bin/botsense /usr/local/bin/botsense.prev 2>/dev/null || true; sudo install -m 755 botsense /usr/local/bin/botsense && sudo systemctl restart botsense && sleep 1 && systemctl is-active botsense'
+
+# RUN_E2E=1 ./deploy-collector.sh  -> deploy, then run the end-to-end matrix in the public test repo as a release gate.
+# To roll back a bad build: ssh in, `sudo install -m 755 /usr/local/bin/botsense.prev /usr/local/bin/botsense && sudo systemctl restart botsense`.
+if [ "${RUN_E2E:-0}" = "1" ]; then
+  cd "$(dirname "$0")" && exec scripts/release-gate.sh ${E2E_ARGS:-}
+fi
