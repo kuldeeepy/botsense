@@ -333,23 +333,3 @@ p { margin: 0; }
 .faq summary:hover { color: var(--muted); }
 .faq summary::after { transition: transform .35s cubic-bezier(.2,.8,.2,1); }
 .faq details.closing summary::after { transform: none; }
-
-/* Connect-store form (index.html). Uses the tokens above. */
-.connect { margin: 32px auto 0; max-width: 540px; text-align: left; }
-.connect-form { margin: 0; }
-.connect-label { display: block; font: 500 12px/16px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
-.connect-row { display: flex; gap: 8px; }
-.connect-row input { flex: 1; min-width: 0; height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: 15px/1 var(--sans); }
-.connect-row input::placeholder { color: var(--faint); }
-.connect-row input:focus { outline: 2px solid var(--blue); outline-offset: 2px; }
-.connect-row input[aria-invalid="true"] { border-color: var(--bot); }
-.connect-row .btn { flex-shrink: 0; }
-.connect-error { margin: 10px 0 0; font-size: 14px; line-height: 1.5; color: var(--bot); }
-.connect-hint { margin: 10px 0 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
-.connect-actions { margin-top: 16px; display: flex; justify-content: center; }
-.final .connect { text-align: center; }
-.final .connect-label, .final .connect-hint { text-align: left; }
-@media (max-width: 640px) {
-  .connect-row { flex-direction: column; }
-  .connect-row .btn { width: 100%; }
-}

@@ -4,16 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<title>Botsense — Label the bots free. Prevent them when you trust it.</title>
-<meta name="description" content="Botsense labels every suspicious order and sign-up on your Shopify store with a plain reason, free forever. Pro ($29/month) holds fulfillment on bot orders, blocks hard-proof bots at checkout and keeps bot sign-ups off your email list, starting in shadow mode.">
-<meta property="og:title" content="Botsense — Label the bots free. Prevent them when you trust it.">
-<meta property="og:description" content="Free forever: every suspicious order and sign-up tagged in your Shopify admin with a plain reason. Pro adds prevention, starting in shadow mode.">
+<title>Botsense — Tag the bots. Never touch a real shopper.</title>
+<meta name="description" content="Botsense checks every checkout, order and sign-up on your Shopify store and tags the ones that came from bots, including AI shopping agents. Free to label them, Pro can hold or block proven bots. Never slows your store.">
+<meta property="og:title" content="Botsense — Tag the bots. Never touch a real shopper.">
+<meta property="og:description" content="Know which orders and sign-ups came from bots. Botsense labels them in your Shopify admin for free. Pro can hold or block proven bots.">
 <meta property="og:type" content="website">
 <meta property="og:image" content="img/dashboard.png">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="preload" href="fonts/manrope-var.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/inter-var.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/site.css?v=9">
+<link rel="stylesheet" href="css/site.css?v=8">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -35,7 +35,7 @@
       <a href="#faq">FAQ</a>
     </nav>
     <div class="cta">
-      <a class="btn btn-ink btn-sm" href="#install">Connect store</a>
+      <a class="btn btn-ink btn-sm" href="#pricing" data-install>Add to Shopify</a>
     </div>
   </div>
 </header>
@@ -45,22 +45,14 @@
 
   <!-- Hero -->
   <section class="hero">
-    <a class="pill" href="#how"><b>Free</b>Labeling is free forever. Pro adds prevention.</a>
-    <h1><span class="ln">Label the bots for free.</span><br><span class="ln dim">Prevent them when you trust it.</span></h1>
-    <p class="lede">Botsense tags the orders, checkouts and sign-ups that came from bots, right in your Shopify admin, with a plain reason for every tag. Labeling never blocks anyone. <b>Pro adds prevention: it holds bot orders and blocks hard-proof bots at checkout, starting in shadow mode.</b></p>
-    <div class="connect" id="install">
-      <form class="connect-form" data-connect novalidate>
-        <label class="connect-label" for="shop-hero">Your Shopify store</label>
-        <div class="connect-row">
-          <input id="shop-hero" name="shop" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="my-store or my-store.myshopify.com" aria-describedby="hint-hero err-hero" aria-invalid="false" required>
-          <button class="btn btn-ink" type="submit">Connect your Shopify store<span class="arr">→</span></button>
-        </div>
-        <p class="connect-error" id="err-hero" aria-live="polite"></p>
-        <p class="connect-hint" id="hint-hero">Opens Shopify to approve the install. The app is in early access until its App Store review is complete.</p>
-      </form>
-      <div class="connect-actions"><a class="btn btn-line" href="#how">How it works</a></div>
+    <a class="pill" href="#how"><b>New</b>Now catches AI shopping agents too</a>
+    <h1><span class="ln">Tag the bots.</span><br><span class="ln dim">Never touch a real shopper.</span></h1>
+    <p class="lede">Botsense labels the orders and sign-ups that came from bots, right in your Shopify admin. On the free plan nothing is ever blocked, so <b>real customers never notice it's there.</b></p>
+    <div class="ctas">
+      <a class="btn btn-ink" href="#pricing" data-install>Add to Shopify<span class="arr">→</span></a>
+      <a class="btn btn-line" href="#how">See how it works</a>
     </div>
-    <div class="fine"><span>Free forever for labels</span><span>No card needed for Free</span><span>Pro billed through Shopify</span></div>
+    <div class="fine"><span>Free plan</span><span>No card needed</span><span>Nothing to set up</span></div>
 
     <div class="shot tilt">
       <div class="bar"><svg aria-hidden="true"><use href="#mark"/></svg><span class="url">admin.shopify.com / apps / botsense</span></div>
@@ -79,9 +71,9 @@
     <span class="plus l"></span><span class="plus r"></span>
     <div class="stats">
       <div class="rv"><b>4 of 4</b><span>AI shopping agents caught at checkout in our tests</span></div>
-      <div class="rv"><b>Free</b><span>to label every suspicious order and sign-up, with no limits</span></div>
+      <div class="rv"><b>0</b><span>orders blocked or cancelled on the free plan. It only adds a label</span></div>
       <div class="rv"><b>3 KB</b><span>script that loads after your page is ready</span></div>
-      <div class="rv"><b>2 steps</b><span>to connect. Enter your store, then approve in Shopify</span></div>
+      <div class="rv"><b>1 click</b><span>to install. Nothing to set up or tune</span></div>
     </div>
   </section>
 
@@ -120,13 +112,11 @@
           <li class="rv"><span class="n">03</span><h3>Do they move like a person?</h3><p>A hand on a mouse or a thumb on a screen moves differently from software clicking buttons, right down to where a click lands.</p></li>
         </ol>
         <p class="rule rv"><svg aria-hidden="true"><use href="#check"/></svg><span><b>One clue is never enough.</b> We only call something a bot on real proof, or when two signs point the same way.</span></p>
-        <p class="rule rv"><svg aria-hidden="true"><use href="#check"/></svg><span><b>Free labels everything.</b> Every suspicious order and sign-up gets a tag and a plain reason in your admin.</span></p>
-        <p class="rule rv"><svg aria-hidden="true"><use href="#check"/></svg><span><b>Pro prevents, once you trust the labels.</b> It starts in shadow mode and shows what it would have held or blocked before it acts.</span></p>
       </div>
       <div class="card rv" aria-label="Example of visits being checked">
         <div class="card-head"><span class="live"><i></i>Checking visits</span><span>Example store</span></div>
         <ul class="feed" id="feed" aria-hidden="true"></ul>
-        <div class="card-foot"><span>Labeled, not blocked</span><span id="feed-count">0 checked</span></div>
+        <div class="card-foot"><span>Nothing blocked</span><span id="feed-count">0 checked</span></div>
       </div>
     </div>
   </section>
@@ -141,7 +131,7 @@
       <div class="glow rv"><p class="k"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 13a7 7 0 1 1 14 0"/><path d="m10 13 3.5-4"/></svg>Speed</p><h3>Doesn't slow your store</h3><p>We tested a real store with the app on and off. Page speed scores came out the same.</p></div>
       <div class="glow rv"><p class="k"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h12M12 6l4 4-4 4"/></svg>Fails open</p><h3>If we go offline, you keep selling</h3><p>Checkout never waits on us. If our servers are down, your store works exactly like before.</p></div>
       <div class="glow rv"><p class="k"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="9" cy="9" r="5.5"/><path d="m13 13 4 4"/></svg>Search</p><h3>No effect on Google</h3><p>Search engines and AI search bots see the same page as before. Your rankings aren't touched.</p></div>
-      <div class="glow rv"><p class="k"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 3.5h8v8l-8 8-8-8Z" transform="scale(.9) translate(1 0)"/></svg>Shadow mode</p><h3>You decide when it acts</h3><p>Free only labels. Pro starts in shadow mode, showing what it would hold or block, and goes live only when you switch it on.</p></div>
+      <div class="glow rv"><p class="k"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 3.5h8v8l-8 8-8-8Z" transform="scale(.9) translate(1 0)"/></svg>Labels only</p><h3>You decide what happens</h3><p>Free adds a tag and a plain reason and never cancels, refunds or blocks anything. Pro can hold or block, but only when you switch it on.</p></div>
     </div>
     <div class="people rv"><span>Never called a bot from one clue:</span><span class="chip">VPN users</span><span class="chip">iCloud Private Relay</span><span class="chip">Privacy browsers</span><span class="chip">Screen readers</span><span class="chip">Remote desktops</span></div>
   </section>
@@ -158,15 +148,15 @@
           <div class="row off"><span class="dot" style="background:var(--human)"></span><span class="grow">Order #1041</span><span class="st">Ready to ship</span></div>
         </div>
         <h3>Hold bot orders before you ship</h3>
-        <p>Free lets you filter orders by the tag. Pro holds fulfillment on bot orders for you.</p>
+        <p>Filter orders by the tag, or let Shopify Flow hold fulfilment the moment it's added.</p>
       </div>
       <div class="use rv">
         <div class="mini" aria-hidden="true">
           <div class="row"><span class="dot" style="background:var(--bot)"></span><span class="grow">xk2o9q@temp-inbox.net</span><span class="tag">botsense:bot</span></div>
           <div class="row off"><span class="dot" style="background:var(--human)"></span><span class="grow">priya.s@gmail.com</span><span class="st">Subscribed</span></div>
         </div>
-        <h3>Keep fake sign-ups off your email list</h3>
-        <p>Pro keeps tagged sign-ups out of your email sends. Fewer fake contacts, smaller email bills.</p>
+        <h3>Keep fake sign-ups out of your emails</h3>
+        <p>Leave tagged customers out when you send. Fewer fake contacts, smaller email bills.</p>
       </div>
       <div class="use rv">
         <div class="mini" aria-hidden="true">
@@ -184,33 +174,33 @@
     <span class="plus l"></span><span class="plus r"></span>
     <p class="label"><i></i>Pricing</p>
     <h2 class="rv">Simple, flat pricing.</h2>
-    <p class="lede rv">Billed through Shopify with a flat monthly price, never metered by traffic. Labeling is free forever. Pro is $29 a month and starts with a free trial.</p>
+    <p class="lede rv">Billed through Shopify. A flood of bots never costs you more. Every plan catches every kind of bot, including AI shopping agents.</p>
     <div class="prices">
       <div class="glow price rv">
         <div class="top-row"><span class="name">Free</span></div>
-        <p class="amt">$0<small> / forever</small></p>
-        <p class="muted">Label every suspicious order and sign-up, with a reason.</p>
+        <p class="amt">$0<small> / month</small></p>
+        <p class="muted">Label every bot, free forever.</p>
         <ul>
-          <li><svg aria-hidden="true"><use href="#check"/></svg>Labels every suspicious order and sign-up, no limits</li>
+          <li><svg aria-hidden="true"><use href="#check"/></svg>Checks every checkout, order and sign-up</li>
+          <li><svg aria-hidden="true"><use href="#check"/></svg>Tags bot orders and customers in your admin</li>
           <li><svg aria-hidden="true"><use href="#check"/></svg>Dashboard with a plain reason for every label</li>
-          <li><svg aria-hidden="true"><use href="#check"/></svg>Never slows your store or blocks anything</li>
+          <li><svg aria-hidden="true"><use href="#check"/></svg>Never slows or blocks your store</li>
         </ul>
-        <a class="btn btn-line" href="#install">Connect your store</a>
+        <a class="btn btn-line" href="#pricing" data-install>Install free</a>
       </div>
       <div class="glow price pro rv">
         <div class="top-row"><span class="name">Pro</span><span class="badge">Early access</span></div>
         <p class="amt">$29<small> / month</small></p>
-        <p class="muted">Prevention. Starts in shadow mode, so you see it before it acts.</p>
+        <p class="muted">Stop the bots, not the shoppers.</p>
         <ul>
           <li><svg aria-hidden="true"><use href="#check"/></svg>Everything in Free</li>
-          <li><svg aria-hidden="true"><use href="#check"/></svg>Holds fulfillment on bot orders</li>
-          <li><svg aria-hidden="true"><use href="#check"/></svg>Blocks checkouts only on hard proof, once you go live</li>
-          <li><svg aria-hidden="true"><use href="#check"/></svg>Keeps bot sign-ups off your email list</li>
+          <li><svg aria-hidden="true"><use href="#check"/></svg>Holds fulfilment on bot orders, automatically</li>
+          <li><svg aria-hidden="true"><use href="#check"/></svg>Blocks proven bots at checkout, after a shadow-mode trial</li>
         </ul>
-        <a class="btn btn-ink" href="#install">Start free trial</a>
+        <a class="btn btn-ink" href="#pricing" data-install>Start free trial</a>
       </div>
     </div>
-    <p class="price-note">Billed through Shopify. Early-access price, flat monthly and not metered by traffic. It won't go up because you get busier.</p>
+    <p class="price-note">Early-access price. It won't go up because you get busier.</p>
   </section>
 
   <!-- FAQ -->
@@ -224,12 +214,10 @@
       </div>
       <div class="faq">
         <details><summary>Will this slow down my store?</summary><div><p>No. We tested a real store with the app on and with it off, and the page speed scores were the same. The script is about 3 KB and loads only after your page is ready.</p></div></details>
-        <details><summary>Will it block real customers?</summary><div><p>Free never blocks anyone. Pro can block a checkout, but only on hard proof of a bot, and it starts in shadow mode so you see what it would block before it does. It is built not to catch real shoppers: people on a VPN, iCloud Private Relay, a privacy browser or a screen reader are never called a bot from one clue alone.</p></div></details>
-        <details><summary>Why label first, then prevent?</summary><div><p>Blocking is a one-way door. Get it wrong once and you lose a paying customer without ever knowing why. So Free only labels and the decision stays with you. Pro adds prevention for when you trust the labels: it holds fulfillment, keeps bot sign-ups off your email list, and blocks hard-proof bots at checkout.</p></div></details>
-        <details><summary>What is shadow mode?</summary><div><p>Pro starts in shadow mode. It runs the same checks and shows what it would have held or blocked, but leaves the order and checkout alone. When you trust what you see, switch it to live.</p></div></details>
-        <details><summary>What does Free cost?</summary><div><p>Nothing, forever. Labeling every suspicious order and sign-up has no limits. Pro is $29 a month, billed through Shopify, and starts with a free trial.</p></div></details>
+        <details><summary>Will it block real customers?</summary><div><p>Not on the free plan: it only adds a label and never blocks or slows anyone. Pro can hold orders and block a checkout, but only on hard proof of a bot, and it starts in shadow mode so you see what it would do first. People on a VPN, iCloud Private Relay, a privacy browser or a screen reader are never called a bot from one clue alone.</p></div></details>
+        <details><summary>Why label instead of block?</summary><div><p>Blocking is a one-way door. Get it wrong once and you lose a paying customer without ever knowing why. A label keeps the decision with you: hold the order, clean your email list, or just take a look. Pro adds holds and blocking, once you trust it.</p></div></details>
         <details><summary>Does it hurt my SEO?</summary><div><p>No. Nothing changes on the page search engines read. Google and AI search bots see exactly the same store as before.</p></div></details>
-        <details><summary>What if your server goes down?</summary><div><p>Your store keeps selling like nothing happened. Checkout never waits on us, and if we can't be reached, nothing is held or blocked.</p></div></details>
+        <details><summary>What if your server goes down?</summary><div><p>Your store keeps selling like nothing happened. Checkout never waits on us, and nothing gets blocked while we are down.</p></div></details>
         <details><summary>Does it work on every Shopify plan?</summary><div><p>Yes. We check orders the same way on every plan, so it works even if your plan doesn't let you edit the checkout.</p></div></details>
         <details><summary>What do you store about my customers?</summary><div><p>We never store customer email addresses, and we delete IP addresses after 30 days. Full details are in our <a href="privacy-policy.html">privacy policy</a>.</p></div></details>
         <details><summary>For the curious: how does detection work?</summary><div><p>Three kinds of evidence. The network: the TLS and TCP fingerprint of the connection and its round-trip time, since a proxy can add delay but never remove it. The browser: a fresh layout challenge every session that only a real browser engine can solve, plus the traces automation tools like Playwright, Puppeteer and stealth browsers leave behind. The input: real mouse, trackpad or touch versus synthetic events. A visitor is only called a bot on hard proof, or when two kinds agree.</p></div></details>
@@ -241,18 +229,10 @@
   <section class="sec final">
     <span class="plus l"></span><span class="plus r"></span>
     <svg class="big rv" aria-hidden="true"><use href="#mark"/></svg>
-    <h2 class="rv">Label your bot traffic for free.</h2>
-    <p class="lede rv">Connect your store and watch your dashboard fill up with labels from your own traffic. Free forever. Turn on Pro when you want prevention.</p>
-    <div class="connect rv">
-      <form class="connect-form" data-connect novalidate>
-        <label class="connect-label" for="shop-final">Your Shopify store</label>
-        <div class="connect-row">
-          <input id="shop-final" name="shop" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="my-store or my-store.myshopify.com" aria-describedby="hint-final err-final" aria-invalid="false" required>
-          <button class="btn btn-ink" type="submit">Connect your Shopify store<span class="arr">→</span></button>
-        </div>
-        <p class="connect-error" id="err-final" aria-live="polite"></p>
-        <p class="connect-hint" id="hint-final">Opens Shopify to approve the install. The app is in early access until its App Store review is complete.</p>
-      </form>
+    <h2 class="rv">See your own bot traffic before you decide.</h2>
+    <p class="lede rv">Install free and watch your dashboard fill up with real results from your store. No card needed.</p>
+    <div class="ctas rv">
+      <a class="btn btn-ink" href="#pricing" data-install>Add to Shopify — it's free</a>
     </div>
   </section>
 
@@ -264,7 +244,7 @@
       <a href="privacy-policy.html">Privacy</a>
       <a href="mailto:support@botsense.app">Support</a>
     </nav>
-    <div class="legal"><span>© 2026 Botsense. Not affiliated with or endorsed by Shopify.</span><span>Free labels. Pro prevention, shadow mode first.</span></div>
+    <div class="legal"><span>© 2026 Botsense. Not affiliated with or endorsed by Shopify.</span><span>Free labels only. Paid acts on proven bots only.</span></div>
   </footer>
 
 </div>
@@ -371,6 +351,45 @@
   }).observe(feed);
 })();
 </script>
-<script src="js/main.js" defer></script>
+<dialog id="connect" aria-labelledby="connect-title" style="border:1px solid var(--line);border-radius:12px;padding:28px;max-width:420px;width:calc(100% - 32px);color:var(--text)">
+  <form method="dialog" id="connect-form" novalidate>
+    <h2 id="connect-title" style="font-size:20px;margin:0 0 6px;color:var(--ink)">Connect your Shopify store</h2>
+    <p class="muted" style="margin:0 0 16px">Enter your store address, for example my-store.myshopify.com.</p>
+    <label for="connect-shop" style="display:block;font-size:14px;margin-bottom:6px">Store address</label>
+    <input id="connect-shop" name="shop" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="my-store" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font:inherit">
+    <p id="connect-error" role="alert" aria-live="polite" style="min-height:20px;margin:6px 0 0;font-size:13px;color:#b42318"></p>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+      <button type="button" class="btn btn-line" id="connect-cancel">Cancel</button>
+      <button type="submit" class="btn btn-ink">Connect</button>
+    </div>
+    <p class="muted" style="margin:14px 0 0;font-size:13px">Opens Shopify to approve the install. The app is in early access until its App Store review is complete.</p>
+  </form>
+</dialog>
+<script>
+// Connect: the "Add to Shopify" buttons ask for the store address, then open Shopify's install page.
+(function () {
+  var dlg = document.getElementById('connect'), form = document.getElementById('connect-form');
+  var input = document.getElementById('connect-shop'), err = document.getElementById('connect-error');
+  var CLIENT_ID = '5106b920a85e17f5bf3fc7ad48c04956', HANDLE = /^[a-z0-9](?:[a-z0-9-]{0,253}[a-z0-9])?$/;
+  if (!dlg || !form || typeof dlg.showModal !== 'function') return; // no dialog support: the buttons keep jumping to #pricing
+  function handleOf(raw) {
+    var v = String(raw || '').trim().toLowerCase().replace(/^https?:\/\//, ''), m = v.match(/^admin\.shopify\.com\/store\/([^\/?#]*)/);
+    if (m) return m[1];
+    m = v.match(/^([^\/?#]*)\.myshopify\.com(?:[\/?#]|$)/);
+    return m ? m[1] : v.split(/[\/?#]/)[0];
+  }
+  document.querySelectorAll('[data-install]').forEach(function (a) {
+    a.addEventListener('click', function (e) { e.preventDefault(); err.textContent = ''; input.value = ''; dlg.showModal(); input.focus(); });
+  });
+  document.getElementById('connect-cancel').addEventListener('click', function () { dlg.close(); });
+  input.addEventListener('input', function () { err.textContent = ''; });
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var h = handleOf(input.value);
+    if (!h || !HANDLE.test(h)) { err.textContent = 'Enter the letters, numbers and hyphens in your store name, for example my-store.'; input.focus(); return; }
+    location.assign('https://admin.shopify.com/store/' + h + '/oauth/install?client_id=' + CLIENT_ID);
+  });
+})();
+</script>
 </body>
 </html>
