@@ -1,0 +1,15 @@
+/* Self hosted variable fonts. font-display: optional avoids a late swap shifting the layout. */
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: optional;
+  src: url('../fonts/manrope-var.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: optional;
+  src: url('../fonts/geist-mono-var.woff2') format('woff2');
+}

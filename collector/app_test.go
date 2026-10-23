@@ -126,8 +126,8 @@ func TestFlaggedScopedToShopGroupedAndPaged(t *testing.T) {
 		seen += len(p.Items)
 		cur = p.NextCursor
 	}
-	if seen != 26 { // 46 rows total (1 burst + 45 singles), 20 on page 1
-		t.Fatalf("expected 26 rows after page 1, got %d", seen)
+	if seen != 46-flaggedPageSize { // 46 rows total (1 burst + 45 singles)
+		t.Fatalf("expected %d rows after page 1, got %d", 46-flaggedPageSize, seen)
 	}
 	if q := listFlagged("shop1.myshopify.com", "all", 7, "1003", ""); len(q.Items) != 1 || idStr(q.Items[0].ID) != "1003" {
 		t.Fatalf("search by order number: %+v", q.Items)

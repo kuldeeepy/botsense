@@ -1,0 +1,8 @@
+# internal notes and old assets: never publish
+*.md
+screenshots/
+css/styles.css
+css/fonts.css
+js/
+fonts/space-grotesk-var.woff2
+fonts/InstrumentSerif-Regular.woff2

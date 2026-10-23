@@ -1,0 +1,4 @@
+{
+  "name": "BotSense checkout validation",
+  "description": "Blocks checkout only for sessions BotSense has proven to be bots, when block mode is on."
+}

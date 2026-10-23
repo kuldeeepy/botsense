@@ -1,0 +1,13 @@
+{
+  "name": "bs-validate",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@shopify/shopify_function": "2.0.1"
+  }
+}

@@ -14,156 +14,180 @@ const appHomeHTML = `<!doctype html>
 <script src="https://cdn.shopify.com/shopifycloud/polaris.js"></script>
 <style>
   :root {
-    --bs-text: #303030; --bs-muted: #616161; --bs-faint: #8A8A8A;
-    --bs-line: #E3E3E3; --bs-soft: #F7F7F7;
-    --bs-blue: #2451B5; --bs-blue-soft: #EEF2FB;
-    --bs-human: #1F9D55; --bs-suspect: #D97706; --bs-bot: #DC2626; --bs-unknown: #C2C2C2;
+    --bs-ink: #0A0A0A; --bs-text: #262626; --bs-muted: #737373; --bs-faint: #A3A3A3;
+    --bs-line: #E5E5E5; --bs-line-2: #F0F0F0; --bs-soft: #FAFAFA; --bs-panel: #FFFFFF;
+    --bs-blue: #2451B5;
+    --bs-human: #16A34A; --bs-suspect: #D97706; --bs-bot: #DC2626; --bs-unknown: #A3A3A3;
     --bs-font: Inter, -apple-system, BlinkMacSystemFont, "San Francisco", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    --bs-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   }
-  body { margin: 0; font-family: var(--bs-font); color: var(--bs-text); font-size: 14px; line-height: 20px; }
+  body { margin: 0; font-family: var(--bs-font); color: var(--bs-text); font-size: 14px; line-height: 20px; -webkit-font-smoothing: antialiased; }
   [hidden] { display: none !important; }
   .bs-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .bs-muted { color: var(--bs-muted); margin: 0; }
   .bs-mark { color: var(--bs-blue); flex-shrink: 0; }
-  .bs-tag { font: 500 12px/18px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--bs-soft); border: 1px solid var(--bs-line); border-radius: 6px; padding: 0 6px; white-space: nowrap; }
-  a.bs-a, button.bs-linkbtn { color: var(--bs-blue); text-decoration: none; font: 500 13px/20px var(--bs-font); background: none; border: 0; padding: 0; cursor: pointer; }
-  a.bs-a:hover, button.bs-linkbtn:hover { text-decoration: underline; }
+  .bs-tag { font: 500 11px/18px var(--bs-mono); color: var(--bs-text); background: var(--bs-soft); border: 1px solid var(--bs-line); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+  a.bs-a, button.bs-linkbtn { color: var(--bs-ink); text-decoration: underline; text-decoration-color: var(--bs-line); text-underline-offset: 3px; font: 500 13px/20px var(--bs-font); background: none; border: 0; padding: 0; cursor: pointer; white-space: nowrap; }
+  a.bs-a:hover, button.bs-linkbtn:hover { text-decoration-color: var(--bs-ink); }
   a:focus-visible, button:focus-visible { outline: 2px solid var(--bs-blue); outline-offset: 2px; border-radius: 4px; }
   .bs-stack { display: flex; flex-direction: column; gap: 16px; }
+  .bs-grid2 { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; }
+  .bs-grid2.even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  /* panels: hairline border, a small caps header, no shadow */
+  .bs-panel { background: var(--bs-panel); border: 1px solid var(--bs-line); border-radius: 8px; overflow: hidden; }
+  .bs-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 0 16px; border-bottom: 1px solid var(--bs-line); }
+  .bs-label { display: flex; align-items: center; gap: 8px; margin: 0; font: 500 11px/16px var(--bs-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--bs-muted); }
+  .bs-label svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .bs-body { padding: 16px; }
+  .bs-note { margin: 0; padding: 12px 16px; border-top: 1px solid var(--bs-line-2); color: var(--bs-muted); font-size: 13px; }
 
   /* status line */
-  .bs-status { display: flex; align-items: center; gap: 8px; color: var(--bs-muted); font-size: 13px; padding: 0 4px; flex-wrap: wrap; }
-  .bs-status strong { color: var(--bs-text); font-weight: 600; }
-  .bs-live { width: 8px; height: 8px; border-radius: 50%; background: var(--bs-human); box-shadow: 0 0 0 3px rgba(31,157,85,.15); }
+  .bs-status { display: flex; align-items: center; gap: 8px; color: var(--bs-muted); font-size: 13px; flex-wrap: wrap; }
+  .bs-status strong { color: var(--bs-ink); font-weight: 600; }
+  .bs-live { width: 7px; height: 7px; border-radius: 50%; background: var(--bs-human); box-shadow: 0 0 0 3px rgba(22,163,74,.14); }
+  .bs-chip { font: 500 11px/18px var(--bs-mono); letter-spacing: .04em; text-transform: uppercase; color: var(--bs-muted); border: 1px solid var(--bs-line); border-radius: 4px; padding: 0 6px; background: var(--bs-panel); }
 
-  /* summary */
-  .bs-eyebrow { font-size: 12px; font-weight: 600; color: var(--bs-muted); letter-spacing: .02em; margin: 0 0 8px; }
-  .bs-top { display: grid; grid-template-columns: 1fr 216px; gap: 32px; align-items: start; }
-  .bs-story { font-size: 20px; line-height: 28px; font-weight: 500; margin: 0; letter-spacing: -.01em; max-width: 34em; }
-  .bs-story strong { font-weight: 700; }
-  .bs-lede { margin: 8px 0 0; color: var(--bs-muted); }
-  .bs-bar { display: flex; gap: 2px; height: 12px; border-radius: 6px; overflow: hidden; margin: 24px 0 16px; background: var(--bs-soft); }
-  .bs-bar span { min-width: 4px; }
-  .bs-legend { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin: 0; }
-  .bs-legend div { margin: 0; }
-  .bs-legend dt { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--bs-muted); }
-  .bs-legend dd { margin: 2px 0 0; font-size: 24px; line-height: 32px; font-weight: 650; letter-spacing: -.01em; }
-  .bs-legend dd small { font-size: 13px; font-weight: 400; color: var(--bs-muted); margin-left: 6px; letter-spacing: 0; }
-  .bs-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
-  .bs-chart-title { font-size: 13px; color: var(--bs-muted); margin: 0 0 8px; }
-  .bs-chart svg { display: block; width: 100%; height: 64px; }
-  .bs-days { display: grid; grid-template-columns: repeat(7, 1fr); font-size: 11px; color: var(--bs-faint); text-align: center; margin-top: 4px; }
-  .bs-days span:last-child { color: var(--bs-text); font-weight: 600; }
-  .bs-insight { border-top: 1px solid var(--bs-line); margin-top: 20px; padding-top: 14px; color: var(--bs-muted); font-size: 13px; }
-  .bs-insight strong { color: var(--bs-text); font-weight: 600; }
+  /* stat strip */
+  .bs-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0; }
+  .bs-stats > div { padding: 18px 20px 20px; border-left: 1px solid var(--bs-line-2); min-width: 0; }
+  .bs-stats > div:first-child { border-left: 0; }
+  .bs-stats dt { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--bs-muted); white-space: nowrap; }
+  .bs-stats dd { margin: 6px 0 0; font-size: 28px; line-height: 34px; font-weight: 600; letter-spacing: -.02em; color: var(--bs-ink); font-variant-numeric: tabular-nums; }
+  .bs-stats dd small { font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--bs-muted); margin-left: 6px; }
+  .bs-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; display: inline-block; }
 
-  /* empty state */
-  .bs-empty { display: grid; grid-template-columns: 56px 1fr; gap: 20px; align-items: start; }
-  .bs-badge-mark { width: 56px; height: 56px; border-radius: 14px; background: var(--bs-blue-soft); display: grid; place-items: center; }
-  .bs-empty h2 { font-size: 18px; line-height: 24px; font-weight: 650; margin: 0 0 6px; }
-  .bs-steps { list-style: none; margin: 20px 0 0; padding: 0; border-top: 1px solid var(--bs-line); }
-  .bs-steps li { display: grid; grid-template-columns: 24px 1fr auto; gap: 12px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--bs-line); }
-  .bs-steps li:last-child { border-bottom: 0; padding-bottom: 0; }
-  .bs-num { width: 22px; height: 22px; border-radius: 50%; border: 1.5px dashed #B5B5B5; display: grid; place-items: center; font-size: 12px; font-weight: 600; color: var(--bs-muted); }
-  .bs-num.done { border: 0; background: var(--bs-human); color: #fff; }
-  .bs-step-title { font-weight: 600; }
-  .bs-step-title.done { color: var(--bs-muted); font-weight: 500; }
+  /* bots per day */
+  .bs-chart { position: relative; height: 132px; margin: 4px 0 0 28px; display: grid; grid-template-columns: repeat(7, 1fr); align-items: end; gap: 0 10px;
+    background: linear-gradient(var(--bs-line-2) 1px, transparent 1px) 0 0 / 100% 50%; border-bottom: 1px solid var(--bs-line); }
+  .bs-chart .bs-col { height: 100%; display: flex; align-items: flex-end; justify-content: center; }
+  .bs-chart .bs-col span { width: min(28px, 100%); background: var(--bs-ink); border-radius: 2px 2px 0 0; min-height: 2px; }
+  .bs-chart .bs-col.zero span { background: var(--bs-line); }
+  .bs-yax { position: absolute; left: -28px; top: 0; bottom: 0; width: 22px; display: flex; flex-direction: column; justify-content: space-between; text-align: right; font: 10px/1 var(--bs-mono); color: var(--bs-faint); transform: translateY(-5px); }
+  .bs-yax span:last-child { transform: translateY(5px); }
+  .bs-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 0 10px; margin: 8px 0 0 28px; font: 10px/14px var(--bs-mono); letter-spacing: .04em; text-transform: uppercase; color: var(--bs-faint); text-align: center; }
+  .bs-days span:last-child { color: var(--bs-ink); }
 
-  /* checklist */
-  .bs-check-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-  .bs-check-head h2 { font-size: 14px; font-weight: 650; margin: 0; }
-  .bs-x { background: none; border: 0; color: var(--bs-muted); width: 28px; height: 28px; border-radius: 6px; cursor: pointer; font-size: 18px; line-height: 1; }
-  .bs-x:hover { background: var(--bs-soft); }
+  /* top warning signs */
+  .bs-reasons { list-style: none; margin: 0; padding: 4px 16px; }
+  .bs-reasons li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: baseline; padding: 10px 0; border-top: 1px solid var(--bs-line-2); }
+  .bs-reasons li:first-child { border-top: 0; }
+  .bs-reasons b { font-weight: 400; color: var(--bs-text); }
+  .bs-reasons span { font: 12px/20px var(--bs-mono); color: var(--bs-muted); font-variant-numeric: tabular-nums; }
+  .bs-reasons-empty { padding: 24px 16px; color: var(--bs-muted); margin: 0; }
 
-  /* needs a look */
-  .bs-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
-  .bs-tabs { display: inline-flex; background: var(--bs-soft); border: 1px solid var(--bs-line); border-radius: 10px; padding: 2px; }
-  .bs-tabs button { font: 500 13px/20px var(--bs-font); color: var(--bs-muted); background: none; border: 0; border-radius: 8px; padding: 4px 12px; cursor: pointer; white-space: nowrap; }
-  .bs-tabs button[aria-selected="true"] { background: #fff; color: var(--bs-text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
-  .bs-tabs .bs-n { color: var(--bs-faint); font-weight: 500; margin-left: 4px; }
-  .bs-filters { display: flex; gap: 8px; }
-  .bs-filters select, .bs-filters input { font: 13px/20px var(--bs-font); color: var(--bs-text); height: 32px; box-sizing: border-box; border: 1px solid #8A8A8A; border-radius: 8px; background: #fff; padding: 0 10px; }
-  .bs-filters input { width: 170px; }
+  /* empty state + checklist */
+  .bs-steps { list-style: none; margin: 0; padding: 0; }
+  .bs-steps li { display: grid; grid-template-columns: 22px 1fr auto; gap: 14px; align-items: center; padding: 14px 16px; border-top: 1px solid var(--bs-line-2); }
+  .bs-steps li:first-child { border-top: 0; }
+  .bs-num { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--bs-line); display: grid; place-items: center; font: 500 11px/1 var(--bs-mono); color: var(--bs-muted); }
+  .bs-num.done { border-color: var(--bs-ink); background: var(--bs-ink); color: #fff; }
+  .bs-step-title { font-weight: 500; color: var(--bs-ink); }
+  .bs-step-title.done { color: var(--bs-muted); font-weight: 400; }
+  .bs-intro { padding: 20px 16px 16px; border-bottom: 1px solid var(--bs-line-2); }
+  .bs-intro h2 { font-size: 16px; line-height: 24px; font-weight: 600; color: var(--bs-ink); margin: 0 0 4px; letter-spacing: -.01em; }
+  .bs-x { background: none; border: 0; color: var(--bs-muted); width: 28px; height: 28px; border-radius: 6px; cursor: pointer; font-size: 18px; line-height: 1; margin-right: -6px; }
+  .bs-x:hover { background: var(--bs-soft); color: var(--bs-ink); }
+
+  /* needs a look: underline tabs + filters in the header, then a table */
+  .bs-look-head { align-items: stretch; flex-wrap: wrap; padding-right: 12px; }
+  .bs-tabs { display: flex; gap: 20px; }
+  .bs-tabs button { font: 500 13px/20px var(--bs-font); color: var(--bs-muted); background: none; border: 0; padding: 12px 0 11px; margin-bottom: -1px; border-bottom: 1px solid transparent; cursor: pointer; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
+  .bs-tabs button:hover { color: var(--bs-ink); }
+  .bs-tabs button[aria-selected="true"] { color: var(--bs-ink); border-bottom-color: var(--bs-ink); }
+  .bs-tabs .bs-n { font: 500 11px/16px var(--bs-mono); color: var(--bs-muted); background: var(--bs-soft); border: 1px solid var(--bs-line); border-radius: 4px; padding: 0 5px; }
+  .bs-filters { display: flex; gap: 8px; align-items: center; padding: 6px 0; }
+  .bs-filters select, .bs-filters input { font: 13px/20px var(--bs-font); color: var(--bs-text); height: 30px; box-sizing: border-box; border: 1px solid var(--bs-line); border-radius: 6px; background: var(--bs-panel); padding: 0 10px; }
+  .bs-filters select:hover, .bs-filters input:hover { border-color: #D4D4D4; }
+  .bs-filters input { width: 180px; padding-left: 30px; background: var(--bs-panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%23A3A3A3' stroke-width='1.6' stroke-linecap='round'%3E%3Ccircle cx='6' cy='6' r='4.5'/%3E%3Cpath d='M9.5 9.5 13 13'/%3E%3C/svg%3E") no-repeat 10px center; }
   .bs-filters select:focus-visible, .bs-filters input:focus-visible { outline: 2px solid var(--bs-blue); outline-offset: 1px; }
+  .bs-cols { display: grid; grid-template-columns: 104px minmax(0, 1fr) 200px 96px; gap: 16px; }
+  .bs-thead { padding: 8px 16px; background: var(--bs-soft); border-bottom: 1px solid var(--bs-line); font: 500 11px/16px var(--bs-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--bs-faint); }
+  .bs-thead span:last-child { text-align: right; }
   .bs-list { list-style: none; margin: 0; padding: 0; }
-  .bs-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 0; border-top: 1px solid var(--bs-line); align-items: start; }
+  .bs-row { padding: 12px 16px; border-top: 1px solid var(--bs-line-2); align-items: start; }
   .bs-row:first-child { border-top: 0; }
-  .bs-row-pill { padding-top: 1px; }
-  .bs-row-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; white-space: nowrap; }
-  .bs-row-title b { font-weight: 600; }
-  .bs-state { font-size: 13px; color: var(--bs-muted); overflow: hidden; text-overflow: ellipsis; }
-  .bs-state.ok { color: #0C5132; }
-  .bs-row-reason { display: flex; gap: 8px; align-items: baseline; margin-top: 2px; min-width: 0; color: var(--bs-muted); }
+  .bs-row:hover { background: var(--bs-soft); }
+  .bs-verdict { display: flex; align-items: center; gap: 8px; font-weight: 500; color: var(--bs-ink); white-space: nowrap; }
+  .bs-row-title { font-weight: 500; color: var(--bs-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bs-row-reason { display: flex; gap: 10px; align-items: baseline; margin-top: 2px; min-width: 0; color: var(--bs-muted); font-size: 13px; }
   .bs-row-reason > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-  .bs-row-reason button { flex-shrink: 0; }
-  .bs-more-list { margin: 6px 0 0; padding: 0; list-style: none; color: var(--bs-muted); }
-  .bs-more-list li { padding: 2px 0 2px 12px; border-left: 2px solid var(--bs-line); margin-top: 4px; }
-  .bs-sub { list-style: none; margin: 8px 0 0; padding: 0; border-left: 2px solid var(--bs-line); }
-  .bs-sub li { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 12px; padding: 3px 0 3px 12px; font-size: 13px; color: var(--bs-muted); white-space: nowrap; }
+  .bs-row-reason button { flex-shrink: 0; font-size: 12px; color: var(--bs-muted); }
+  .bs-state { font-size: 13px; color: var(--bs-muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .bs-state.ok { color: var(--bs-ink); }
+  .bs-more-list { margin: 8px 0 0; padding: 0; list-style: none; color: var(--bs-muted); font-size: 13px; }
+  .bs-more-list li { padding: 2px 0 2px 12px; border-left: 1px solid var(--bs-line); margin-top: 2px; }
+  .bs-sub { list-style: none; margin: 8px 0 0; padding: 0; border-left: 1px solid var(--bs-line); }
+  .bs-sub li { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 12px; padding: 3px 0 3px 12px; font-size: 13px; color: var(--bs-muted); white-space: nowrap; }
+  .bs-sub li span:first-child { font: 12px/20px var(--bs-mono); }
   .bs-sub li span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bs-text); }
   .bs-row-side { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; white-space: nowrap; }
   .bs-time { color: var(--bs-muted); font-size: 13px; }
-  .bs-list-foot { display: flex; align-items: center; justify-content: center; border-top: 1px solid var(--bs-line); padding-top: 12px; }
+  .bs-time + .bs-time { font-size: 12px; color: var(--bs-faint); }
+  .bs-list-foot { display: flex; align-items: center; justify-content: center; border-top: 1px solid var(--bs-line-2); padding: 12px; }
   .bs-list.bs-busy { opacity: .5; transition: opacity .15s; }
-  .bs-allclear { display: flex; gap: 12px; align-items: center; color: var(--bs-muted); padding: 16px 0 4px; flex-wrap: wrap; }
-  .bs-allclear .bs-ok { width: 28px; height: 28px; border-radius: 50%; background: #E8F5EE; color: var(--bs-human); display: grid; place-items: center; font-weight: 700; flex-shrink: 0; }
+  .bs-allclear { display: flex; gap: 10px; align-items: center; justify-content: center; color: var(--bs-muted); padding: 40px 16px; flex-wrap: wrap; text-align: center; }
+  .bs-allclear .bs-ok { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--bs-line); color: var(--bs-human); display: grid; place-items: center; font-size: 12px; flex-shrink: 0; }
 
-  /* what you can do */
-  .bs-actions { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-  .bs-actions li { border: 1px solid var(--bs-line); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 6px; }
-  .bs-actions h3 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 650; }
-  .bs-actions p { margin: 0; color: var(--bs-muted); }
-  .bs-actions .bs-a { margin-top: auto; padding-top: 6px; }
-  .bs-plan-note { margin: 12px 0 0; color: var(--bs-muted); font-size: 13px; }
+  /* rows inside smaller panels */
+  .bs-rows { list-style: none; margin: 0; padding: 0; }
+  .bs-rows > li { padding: 14px 16px; border-top: 1px solid var(--bs-line-2); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: start; }
+  .bs-rows > li:first-child { border-top: 0; }
+  .bs-rows h3 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--bs-ink); }
+  .bs-rows p { margin: 2px 0 0; color: var(--bs-muted); font-size: 13px; }
+  .bs-defs > li { grid-template-columns: 124px minmax(0, 1fr); }
+  .bs-defs dt, .bs-defs .bs-def { display: flex; align-items: center; gap: 8px; font-weight: 500; color: var(--bs-ink); }
+  .bs-defs p { margin: 0; }
 
   /* settings */
-  .bs-setting { display: grid; grid-template-columns: 1fr auto; gap: 24px; align-items: start; }
-  .bs-setting-title { font-weight: 600; margin: 0 0 2px; }
-  .bs-upgrade { margin-top: 16px; padding: 14px 16px; border-radius: 10px; background: var(--bs-blue-soft); display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .bs-setting { display: grid; grid-template-columns: 1fr auto; gap: 24px; align-items: center; padding: 16px; }
+  .bs-setting-title { font-weight: 500; color: var(--bs-ink); margin: 0 0 2px; }
+  .bs-setting .bs-muted { font-size: 13px; }
+  .bs-upgrade { margin: 0 16px 16px; padding: 12px 14px; border: 1px solid var(--bs-line); border-radius: 6px; background: var(--bs-soft); display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: 13px; }
   .bs-upgrade p { margin: 0; }
-  .bs-defs { margin: 0; display: grid; grid-template-columns: 140px 1fr; gap: 10px 16px; }
-  .bs-defs dt { display: flex; align-items: center; gap: 8px; font-weight: 600; }
-  .bs-defs dd { margin: 0; color: var(--bs-muted); }
-  .bs-foot { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--bs-muted); font-size: 13px; padding: 8px 0 24px; text-align: center; }
+  .bs-upgrade strong { color: var(--bs-ink); font-weight: 500; }
+  .bs-foot { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--bs-faint); font-size: 12px; padding: 8px 0 24px; text-align: center; }
 
   /* loading skeleton + error */
-  .bs-sk { background: linear-gradient(90deg, #EFEFEF 0%, #F7F7F7 50%, #EFEFEF 100%); background-size: 200% 100%; border-radius: 6px; animation: bs-shimmer 1.4s ease-in-out infinite; }
+  .bs-sk { background: linear-gradient(90deg, #F0F0F0 0%, #F7F7F7 50%, #F0F0F0 100%); background-size: 200% 100%; border-radius: 4px; animation: bs-shimmer 1.4s ease-in-out infinite; }
   @keyframes bs-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
   @media (prefers-reduced-motion: reduce) { .bs-sk { animation: none; } }
-  .bs-sk-status { margin-left: 4px; }
-  .bs-loading-line { display: flex; align-items: center; gap: 8px; color: var(--bs-muted); font-size: 13px; margin-top: 20px; }
+  .bs-loading-line { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--bs-muted); font-size: 13px; padding: 12px; border-top: 1px solid var(--bs-line-2); }
   .bs-center { min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 24px 16px; box-sizing: border-box; }
   .bs-center-box { max-width: 360px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; }
-  .bs-center-box h1 { font-size: 18px; line-height: 24px; font-weight: 650; margin: 8px 0 0; }
+  .bs-center-box h1 { font-size: 16px; line-height: 24px; font-weight: 600; color: var(--bs-ink); margin: 8px 0 0; }
 
+  @media (max-width: 900px) {
+    .bs-grid2, .bs-grid2.even { grid-template-columns: 1fr; }
+    .bs-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .bs-stats > div:nth-child(4) { border-left: 0; }
+    .bs-stats > div:nth-child(n+4) { border-top: 1px solid var(--bs-line-2); }
+  }
   @media (max-width: 720px) {
     .bs-status, .bs-foot { padding-left: 16px; padding-right: 16px; }
-    .bs-sk-status { margin-left: 16px; }
-    .bs-chart { max-width: 320px; }
-    .bs-top { grid-template-columns: 1fr; gap: 20px; }
-    .bs-story { font-size: 18px; line-height: 26px; }
-    .bs-legend { grid-template-columns: repeat(2, 1fr); }
-    .bs-actions { grid-template-columns: 1fr; }
-    .bs-row { grid-template-columns: 64px minmax(0, 1fr); gap: 4px 8px; }
-    .bs-row-pill { grid-row: 1 / span 2; }
-    .bs-row-main { grid-column: 2; }
-    .bs-row-side { grid-column: 2; flex-direction: row; justify-content: flex-start; gap: 12px; text-align: left; }
-    .bs-row-title { flex-wrap: wrap; white-space: normal; gap: 2px 8px; }
+    .bs-panel { border-radius: 0; border-left: 0; border-right: 0; }
+    .bs-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .bs-stats > div { border-left: 0; border-top: 1px solid var(--bs-line-2); }
+    .bs-stats > div:first-child { grid-column: 1 / -1; border-top: 0; }
+    .bs-stats > div:nth-child(odd):not(:first-child) { border-left: 1px solid var(--bs-line-2); }
+    .bs-thead { display: none; }
+    .bs-cols.bs-row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
+    .bs-row .bs-verdict { grid-column: 1; }
+    .bs-row .bs-row-side { grid-column: 2; grid-row: 1; }
+    .bs-row .bs-row-main, .bs-row .bs-state { grid-column: 1 / -1; }
+    .bs-row-title { white-space: normal; }
     .bs-row-reason { flex-wrap: wrap; gap: 2px 8px; }
     .bs-row-reason > span { white-space: normal; flex-basis: 100%; }
-    .bs-toolbar { flex-direction: column; align-items: stretch; }
-    .bs-tabs { display: flex; }
-    .bs-tabs button { flex: 1; padding: 4px 6px; }
+    .bs-look-head { flex-direction: column; align-items: stretch; padding-right: 16px; }
+    .bs-filters { padding: 0 0 10px; }
     .bs-filters input { flex: 1; width: auto; min-width: 0; }
     .bs-sub li { grid-template-columns: minmax(0, 1fr) auto; }
     .bs-sub li span:first-child { grid-column: 1 / -1; }
     .bs-setting { grid-template-columns: 1fr; gap: 12px; }
-    .bs-empty { grid-template-columns: 1fr; gap: 12px; }
-    .bs-steps li { grid-template-columns: 24px 1fr; }
+    .bs-steps li { grid-template-columns: 22px 1fr; }
     .bs-steps li > :last-child:not(:nth-child(2)) { grid-column: 2; justify-self: start; }
     .bs-upgrade { flex-direction: column; align-items: flex-start; }
-    .bs-defs { grid-template-columns: 1fr; gap: 2px; }
-    .bs-defs dd { margin-bottom: 10px; }
+    .bs-defs > li { grid-template-columns: 1fr; }
   }
 </style>
 </head>
@@ -192,112 +216,107 @@ const appHomeHTML = `<!doctype html>
 
   <!-- Loading: a skeleton of the real layout, so nothing jumps when data arrives. -->
   <div id="bs-skeleton" class="bs-stack" aria-busy="true">
-    <div class="bs-sk bs-sk-status" style="height:16px;width:240px"></div>
-    <s-section>
-      <div class="bs-sk" style="height:12px;width:80px"></div>
-      <div class="bs-sk" style="height:22px;width:min(520px,90%);margin-top:12px"></div>
-      <div class="bs-sk" style="height:22px;width:min(380px,70%);margin-top:8px"></div>
-      <div class="bs-sk" style="height:12px;margin-top:28px"></div>
-      <div class="bs-legend" style="margin-top:16px">
-        <div><div class="bs-sk" style="height:12px;width:70%"></div><div class="bs-sk" style="height:24px;width:40%;margin-top:8px"></div></div>
-        <div><div class="bs-sk" style="height:12px;width:70%"></div><div class="bs-sk" style="height:24px;width:40%;margin-top:8px"></div></div>
-        <div><div class="bs-sk" style="height:12px;width:70%"></div><div class="bs-sk" style="height:24px;width:40%;margin-top:8px"></div></div>
-        <div><div class="bs-sk" style="height:12px;width:70%"></div><div class="bs-sk" style="height:24px;width:40%;margin-top:8px"></div></div>
+    <div class="bs-sk" style="height:16px;width:240px"></div>
+    <div class="bs-panel">
+      <div class="bs-stats">
+        <div><div class="bs-sk" style="height:12px;width:60%"></div><div class="bs-sk" style="height:28px;width:45%;margin-top:10px"></div></div>
+        <div><div class="bs-sk" style="height:12px;width:60%"></div><div class="bs-sk" style="height:28px;width:45%;margin-top:10px"></div></div>
+        <div><div class="bs-sk" style="height:12px;width:60%"></div><div class="bs-sk" style="height:28px;width:45%;margin-top:10px"></div></div>
+        <div><div class="bs-sk" style="height:12px;width:60%"></div><div class="bs-sk" style="height:28px;width:45%;margin-top:10px"></div></div>
+        <div><div class="bs-sk" style="height:12px;width:60%"></div><div class="bs-sk" style="height:28px;width:45%;margin-top:10px"></div></div>
       </div>
       <div class="bs-loading-line" role="status">
         <s-spinner size="base" accessibility-label="Loading"></s-spinner>
         <span>Checking your store…</span>
       </div>
-    </s-section>
-    <s-section>
-      <div class="bs-sk" style="height:14px;width:120px"></div>
-      <div class="bs-sk" style="height:40px;margin-top:20px"></div>
-      <div class="bs-sk" style="height:40px;margin-top:12px"></div>
-      <div class="bs-sk" style="height:40px;margin-top:12px"></div>
-    </s-section>
+    </div>
+    <div class="bs-panel">
+      <div class="bs-head"><div class="bs-sk" style="height:12px;width:120px"></div></div>
+      <div class="bs-body">
+        <div class="bs-sk" style="height:36px"></div>
+        <div class="bs-sk" style="height:36px;margin-top:12px"></div>
+        <div class="bs-sk" style="height:36px;margin-top:12px"></div>
+      </div>
+    </div>
   </div>
 
   <div id="bs-content" class="bs-stack" hidden>
 
     <div id="bs-status" class="bs-status" hidden>
-      <svg class="bs-mark" width="18" height="18" aria-hidden="true"><use href="#bs-mark"/></svg>
+      <span class="bs-live" aria-hidden="true"></span>
       <strong><span data-name></span> is on</strong>
       <span aria-hidden="true">·</span>
       <span id="bs-status-last"></span>
-      <span id="bs-status-plan" hidden><s-badge>Free plan</s-badge></span>
+      <span id="bs-status-plan" class="bs-chip" hidden>Free plan</span>
+      <span id="bs-status-probe" class="bs-chip" hidden>Script not running</span>
     </div>
 
-    <div id="bs-checklist" hidden>
-      <s-section>
-        <div class="bs-check-head">
-          <h2>Finish setting up <span class="bs-muted" style="font-weight:400">· 1 of 2 done</span></h2>
-          <button class="bs-x" id="bs-check-dismiss" aria-label="Hide setup steps">×</button>
-        </div>
-        <ol class="bs-steps" style="margin-top:12px">
-          <li><span class="bs-num done" aria-hidden="true">✓</span><span class="bs-step-title done">App embed is on. Checks are coming in.</span></li>
-          <li>
-            <span class="bs-num" aria-hidden="true">2</span>
-            <div><div class="bs-step-title">Turn on tags</div><p class="bs-muted">Flagged orders and customers get a tag, so you can filter them out in one click.</p></div>
-            <s-button id="bs-check-tag-btn" variant="primary">Turn on</s-button>
-          </li>
-        </ol>
-      </s-section>
-    </div>
-
-    <!-- Summary: one plain sentence, one proportion bar, bots per day. -->
-    <s-section id="bs-summary" accessibility-label="This week">
-      <p class="bs-eyebrow">THIS WEEK</p>
-      <div class="bs-top">
-        <div>
-          <p class="bs-story" id="bs-story"></p>
-          <p class="bs-lede" id="bs-story-sub"></p>
-        </div>
-        <figure class="bs-chart" style="margin:0">
-          <figcaption class="bs-chart-title">Bots per day</figcaption>
-          <div id="bs-chart"></div>
-        </figure>
+    <div id="bs-checklist" class="bs-panel" hidden>
+      <div class="bs-head">
+        <p class="bs-label"><svg viewBox="0 0 16 16"><path d="M3 8.5 6.5 12 13 4.5"/></svg>Finish setting up · 1 of 2 done</p>
+        <button class="bs-x" id="bs-check-dismiss" aria-label="Hide setup steps">×</button>
       </div>
-      <div class="bs-bar" id="bs-bar" role="img"></div>
-      <dl class="bs-legend" id="bs-legend"></dl>
-      <p class="bs-insight" id="bs-insight" hidden></p>
-    </s-section>
+      <ol class="bs-steps">
+        <li><span class="bs-num done" aria-hidden="true">✓</span><span class="bs-step-title done">App embed is on. Checks are coming in.</span></li>
+        <li>
+          <span class="bs-num" aria-hidden="true">2</span>
+          <div><div class="bs-step-title">Turn on tags</div><p class="bs-muted">Flagged orders and customers get a tag, so you can filter them out in one click.</p></div>
+          <s-button id="bs-check-tag-btn" variant="primary">Turn on</s-button>
+        </li>
+      </ol>
+    </div>
+
+    <!-- Summary: five numbers, one plain line under them. -->
+    <section id="bs-summary" class="bs-panel" aria-label="Last 7 days">
+      <dl class="bs-stats" id="bs-legend"></dl>
+      <p class="bs-note" id="bs-story-sub"></p>
+    </section>
+
+    <div id="bs-trends" class="bs-grid2">
+      <section class="bs-panel" aria-labelledby="bs-chart-label">
+        <div class="bs-head"><p class="bs-label" id="bs-chart-label"><svg viewBox="0 0 16 16"><path d="M2.5 13.5h11M4.5 11V8M8 11V4.5M11.5 11V6.5"/></svg>Bots per day</p><span class="bs-chip">7 days</span></div>
+        <div class="bs-body" id="bs-chart"></div>
+      </section>
+      <section class="bs-panel" aria-labelledby="bs-reasons-label">
+        <div class="bs-head"><p class="bs-label" id="bs-reasons-label"><svg viewBox="0 0 16 16"><path d="M8 2.5 14 13H2Z"/><path d="M8 6.5v3M8 11.3v.2"/></svg>Top warning signs</p></div>
+        <ul class="bs-reasons" id="bs-reasons"></ul>
+      </section>
+    </div>
 
     <!-- Empty: what will appear here, and the one thing to do. -->
-    <s-section id="bs-empty" hidden accessibility-label="Get started">
-      <div class="bs-empty">
-        <div class="bs-badge-mark"><svg class="bs-mark" width="32" height="32" aria-hidden="true"><use href="#bs-mark"/></svg></div>
-        <div>
-          <h2>No checkouts checked yet</h2>
-          <p class="bs-muted">Once <span data-name></span> is switched on in your theme, every checkout, order and sign-up gets checked. This page then shows how many were real shoppers, how many were bots, and which ones need a look.</p>
-          <ol class="bs-steps">
-            <li>
-              <span class="bs-num" aria-hidden="true">1</span>
-              <div><div class="bs-step-title">Turn on the <span data-name></span> app embed</div><p class="bs-muted">One switch in your theme editor. Your store won't look any different.</p></div>
-              <s-button id="bs-embed-btn" variant="primary">Open theme editor</s-button>
-            </li>
-            <li>
-              <span class="bs-num" aria-hidden="true">2</span>
-              <div><div class="bs-step-title">Nothing else to do</div><p class="bs-muted">Results show up here after your next checkout. Already turned it on? They're on the way.</p></div>
-            </li>
-          </ol>
-        </div>
+    <section id="bs-empty" class="bs-panel" hidden aria-labelledby="bs-empty-title">
+      <div class="bs-intro">
+        <h2 id="bs-empty-title">No checkouts checked yet</h2>
+        <p class="bs-muted">Once <span data-name></span> is switched on in your theme, every checkout, order and sign-up gets checked. This page then shows how many were real shoppers, how many were bots, and which ones need a look.</p>
       </div>
-    </s-section>
+      <ol class="bs-steps">
+        <li>
+          <span class="bs-num" aria-hidden="true">1</span>
+          <div><div class="bs-step-title">Turn on the <span data-name></span> app embed</div><p class="bs-muted">One switch in your theme editor. Your store won't look any different.</p></div>
+          <s-button id="bs-embed-btn" variant="primary">Open theme editor</s-button>
+        </li>
+        <li>
+          <span class="bs-num" aria-hidden="true">2</span>
+          <div><div class="bs-step-title">Nothing else to do</div><p class="bs-muted">Results show up here after your next checkout. Already turned it on? They're on the way.</p></div>
+        </li>
+      </ol>
+    </section>
 
-    <s-section id="bs-look" heading="Needs a look">
-      <div class="bs-toolbar">
+    <section id="bs-look" class="bs-panel" aria-label="Needs a look">
+      <div class="bs-head bs-look-head">
         <div class="bs-tabs" role="tablist" aria-label="Which items to show">
           <button role="tab" id="bs-tab-bot" data-verdict="bot" aria-selected="true" aria-controls="bs-list">Bots<span class="bs-n"></span></button>
           <button role="tab" id="bs-tab-suspect" data-verdict="suspect" aria-selected="false" aria-controls="bs-list">Not sure<span class="bs-n"></span></button>
-          <button role="tab" id="bs-tab-all" data-verdict="all" aria-selected="false" aria-controls="bs-list">All<span class="bs-n"></span></button>
+          <button role="tab" id="bs-tab-all" data-verdict="all" aria-selected="false" aria-controls="bs-list">All flagged<span class="bs-n"></span></button>
         </div>
         <div class="bs-filters">
-          <label class="bs-sr" for="bs-days">Time range</label>
-          <select id="bs-days"><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select>
           <label class="bs-sr" for="bs-q">Find an order by number</label>
           <input id="bs-q" type="search" inputmode="numeric" placeholder="Order number" autocomplete="off">
+          <label class="bs-sr" for="bs-days">Time range</label>
+          <select id="bs-days"><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select>
         </div>
       </div>
+      <div class="bs-cols bs-thead" aria-hidden="true"><span>Label</span><span>What happened</span><span>Tag in your admin</span><span>When</span></div>
       <ul class="bs-list" id="bs-list" role="tabpanel" aria-labelledby="bs-tab-bot"></ul>
       <div class="bs-allclear" id="bs-list-empty" role="status" hidden>
         <span class="bs-ok" aria-hidden="true">✓</span>
@@ -307,29 +326,10 @@ const appHomeHTML = `<!doctype html>
       <div class="bs-list-foot" id="bs-list-foot" hidden>
         <s-button id="bs-show-more" variant="secondary">Show more</s-button>
       </div>
-    </s-section>
+    </section>
 
-    <s-section heading="What you can do with the labels">
-      <ul class="bs-actions">
-        <li>
-          <h3>Hold bot orders before you ship</h3>
-          <p>Filter your orders by the tag <span class="bs-tag">botsense:bot</span>, or let Shopify Flow hold fulfilment when the tag is added.</p>
-          <a class="bs-a" id="bs-orders-link" target="_top" href="#">Open orders →</a>
-        </li>
-        <li>
-          <h3>Keep fake sign-ups out of your emails</h3>
-          <p>When you pick who gets an email, leave out customers tagged <span class="bs-tag">botsense:bot</span>. Fewer fake contacts, lower email bills.</p>
-          <a class="bs-a" id="bs-customers-link" target="_top" href="#">Open customers →</a>
-        </li>
-        <li>
-          <h3>Check the "not sure" ones by hand</h3>
-          <p><span class="bs-tag">botsense:suspect</span> means one warning sign, not proof. Glance at the order before you cancel anything.</p>
-        </li>
-      </ul>
-      <p class="bs-plan-note" id="bs-actions-plan" hidden>Tags are added automatically on the Pro plan.</p>
-    </s-section>
-
-    <s-section heading="Settings">
+    <section class="bs-panel" aria-labelledby="bs-settings-label">
+      <div class="bs-head"><p class="bs-label" id="bs-settings-label"><svg viewBox="0 0 16 16"><path d="M2.5 5h7M12.5 5h1M2.5 11h1M6.5 11h7"/><circle cx="11" cy="5" r="1.5"/><circle cx="5" cy="11" r="1.5"/></svg>Settings</p></div>
       <div class="bs-setting">
         <div>
           <p class="bs-setting-title">Tag flagged orders and customers</p>
@@ -337,24 +337,68 @@ const appHomeHTML = `<!doctype html>
         </div>
         <s-switch id="bs-tag-toggle" label="Tag flagged orders and customers" label-accessibility-visibility="exclusive"></s-switch>
       </div>
+    </section>
+
+    <section class="bs-panel" aria-labelledby="bs-prev-label">
+      <div class="bs-head"><p class="bs-label" id="bs-prev-label">Prevention (Pro)</p></div>
+      <div class="bs-setting">
+        <div>
+          <p class="bs-setting-title">What to do about clear-proof bots</p>
+          <p class="bs-muted">Only orders with hard proof (a remote-controlled browser, for example) are ever held or blocked. Tags and labels stay free.</p>
+        </div>
+        <select id="bs-mode" aria-label="Prevention mode">
+          <option value="label">Label only</option>
+          <option value="hold">Hold fulfilment</option>
+          <option value="block">Hold and block checkout</option>
+        </select>
+      </div>
+      <div class="bs-setting">
+        <div>
+          <p class="bs-setting-title">Shadow mode</p>
+          <p class="bs-muted">While on, nothing is held or blocked. We only list below what we would have done. If a hold is ever wrong, release it from the order's fulfilment section in your Shopify admin.</p>
+        </div>
+        <s-switch id="bs-shadow-toggle" label="Shadow mode" label-accessibility-visibility="exclusive"></s-switch>
+      </div>
+      <p class="bs-note" id="bs-prev-error" role="alert" hidden></p>
       <div id="bs-upgrade" class="bs-upgrade" hidden>
-        <p><strong>Automatic labels are part of Pro.</strong> <span class="bs-muted">On Free you see every check here, but nothing gets tagged.</span></p>
+        <p><strong>Prevention is part of Pro.</strong> <span class="bs-muted">Free keeps every label, tag and the dashboard.</span></p>
         <s-button id="bs-upgrade-btn" variant="primary">See Pro plan</s-button>
       </div>
-    </s-section>
+      <ul class="bs-rows" id="bs-decisions"></ul>
+    </section>
 
-    <s-section heading="What the labels mean">
-      <dl class="bs-defs">
-        <dt><span class="bs-dot" style="background:var(--bs-human)"></span>Real shopper</dt><dd>Browsed, moved and clicked like a person.</dd>
-        <dt><span class="bs-dot" style="background:var(--bs-suspect)"></span>Not sure</dt><dd>One warning sign. Not enough to call it a bot, so worth a quick look.</dd>
-        <dt><span class="bs-dot" style="background:var(--bs-bot)"></span>Bot</dt><dd>Clear proof, like a browser driven by software, or two warning signs at once.</dd>
-        <dt><span class="bs-dot" style="background:var(--bs-unknown)"></span>Couldn't check</dt><dd>For example, someone followed a link straight to checkout. Never counted against them.</dd>
-      </dl>
-    </s-section>
+    <div class="bs-grid2 even">
+      <section class="bs-panel" aria-labelledby="bs-use-label">
+        <div class="bs-head"><p class="bs-label" id="bs-use-label"><svg viewBox="0 0 16 16"><path d="M8.5 2.5h5v5l-6 6-5-5Z"/><circle cx="11" cy="5" r=".8"/></svg>Using the tags</p></div>
+        <ul class="bs-rows">
+          <li>
+            <div><h3>Hold bot orders before you ship</h3><p>Filter orders by <span class="bs-tag">botsense:bot</span>, or let Shopify Flow hold fulfilment when the tag is added.</p></div>
+            <a class="bs-a" id="bs-orders-link" target="_top" href="#">Orders →</a>
+          </li>
+          <li>
+            <div><h3>Keep fake sign-ups out of your emails</h3><p>Leave out customers tagged <span class="bs-tag">botsense:bot</span> when you send. Fewer fake contacts, lower email bills.</p></div>
+            <a class="bs-a" id="bs-customers-link" target="_top" href="#">Customers →</a>
+          </li>
+          <li>
+            <div><h3>Check the "not sure" ones by hand</h3><p><span class="bs-tag">botsense:suspect</span> means one warning sign, not proof. Glance at the order before you cancel anything.</p></div>
+          </li>
+        </ul>
+        <p class="bs-note" id="bs-actions-plan" hidden>Tags are added automatically on the Pro plan.</p>
+      </section>
+      <section class="bs-panel" aria-labelledby="bs-defs-label">
+        <div class="bs-head"><p class="bs-label" id="bs-defs-label"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 7.5v3.5M8 5v.2"/></svg>What the labels mean</p></div>
+        <ul class="bs-rows bs-defs">
+          <li><span class="bs-def"><span class="bs-dot" style="background:var(--bs-human)"></span>Real shopper</span><p class="bs-muted">Browsed, moved and clicked like a person.</p></li>
+          <li><span class="bs-def"><span class="bs-dot" style="background:var(--bs-suspect)"></span>Not sure</span><p class="bs-muted">One warning sign. Not enough to call it a bot, so worth a quick look.</p></li>
+          <li><span class="bs-def"><span class="bs-dot" style="background:var(--bs-bot)"></span>Bot</span><p class="bs-muted">Clear proof, like a browser driven by software, or two warning signs at once.</p></li>
+          <li><span class="bs-def"><span class="bs-dot" style="background:var(--bs-unknown)"></span>Couldn't check</span><p class="bs-muted">For example, someone followed a link straight to checkout. Never counted against them.</p></li>
+        </ul>
+      </section>
+    </div>
 
     <div class="bs-foot">
-      <svg class="bs-mark" width="16" height="16" aria-hidden="true"><use href="#bs-mark"/></svg>
-      <span><span data-name></span> only labels. It never blocks, slows or cancels a checkout.</span>
+      <svg class="bs-mark" width="14" height="14" aria-hidden="true"><use href="#bs-mark"/></svg>
+      <span><span data-name></span> labels for free. Holding and blocking are Pro, off until you turn off shadow mode, and never touch a shopper without hard proof.</span>
     </div>
   </div>
 
@@ -393,26 +437,28 @@ async function authHeaders() {
   return { Authorization: 'Bearer ' + await window.shopify.idToken() };
 }
 
-async function saveTagOrders(on) {
+async function saveSettings(body) {
   return fetch('/app/api/settings', {
     method: 'POST',
     headers: Object.assign({ 'Content-Type': 'application/json' }, await authHeaders()),
-    body: JSON.stringify({ tag_orders: on }),
+    body: JSON.stringify(body),
   });
 }
+const saveTagOrders = (on) => saveSettings({ tag_orders: on });
 
 function renderStatus(s) {
   if (s.total === 0) return;
   $('bs-status').hidden = false;
   $('bs-status-last').textContent = s.last_at ? 'last check ' + relativeTime(s.last_at).label : 'checking every checkout';
   $('bs-status-plan').hidden = s.plan === 'pro';
+  $('bs-status-probe').hidden = s.probe_running !== false;
 }
 
 function renderChecklist(s) {
   // Embed pending is handled by the empty state; this card only covers Pro stores with tagging off.
   let dismissed = false;
   try { dismissed = localStorage.getItem('bs-checklist-dismissed') === '1'; } catch (e) {}
-  const show = s.total > 0 && s.plan === 'pro' && !s.tag_orders && !dismissed;
+  const show = s.total > 0 && !s.tag_orders && !dismissed;
   $('bs-checklist').hidden = !show;
   if (!show) return;
   $('bs-check-dismiss').addEventListener('click', () => {
@@ -431,69 +477,55 @@ function renderChecklist(s) {
 function renderSummary(s) {
   if (s.total === 0) {
     $('bs-summary').hidden = true;
+    $('bs-trends').hidden = true;
     $('bs-empty').hidden = false;
     $('bs-look').hidden = true;
     $('bs-embed-btn').addEventListener('click', () => window.open(s.embed_url, '_blank'));
     return;
   }
-  let second;
-  if (s.bot > 0 && s.suspect > 0) second = '<strong>' + fmt(s.bot) + '</strong> looked like ' + plural(s.bot, 'a bot', 'bots') + ' and we weren\'t sure about <strong>' + fmt(s.suspect) + '</strong>.';
-  else if (s.bot > 0) second = '<strong>' + fmt(s.bot) + '</strong> looked like ' + plural(s.bot, 'a bot', 'bots') + '.';
-  else if (s.suspect > 0) second = 'No clear bots, but we weren\'t sure about <strong>' + fmt(s.suspect) + '</strong>.';
-  else second = 'None of them looked like bots.';
-  $('bs-story').innerHTML = NAME + ' checked <strong>' + fmt(s.total) + '</strong> ' +
-    plural(s.total, 'checkout or sign-up', 'checkouts and sign-ups') + '. ' + second;
-
   const flagged = s.bot + s.suspect;
   let sub;
-  if (flagged === 0) sub = 'Nothing needed a label this week.';
-  else if (s.plan !== 'pro') sub = 'They\'re listed below. Tagging them in your admin is part of Pro.';
-  else if (s.tag_orders) sub = 'Each one was tagged in your admin for you. Nothing was blocked.';
-  else sub = 'They\'re listed below. Tagging is off, so nothing was tagged in your admin.';
+  if (flagged === 0) sub = 'Last 7 days. Nothing needed a label.';
+  else if (s.tag_orders) sub = 'Last 7 days. Flagged orders and sign-ups were tagged in your admin.' + (s.mode === 'label' || s.shadow ? ' Nothing was blocked.' : '');
+  else sub = 'Last 7 days. Tagging is off, so nothing was tagged in your admin.' + (s.mode === 'label' || s.shadow ? ' Nothing was blocked.' : '');
+  if (s.probe_running === false) sub += ' Heads up: our script has not run on your storefront in 24 hours (is the app embed switched on?), so checkouts without a visit cannot be checked and are not flagged.';
   $('bs-story-sub').textContent = sub;
 
+  const pct = (n) => { const p = n / s.total * 100; return p > 0 && p < 1 ? '<1%' : Math.round(p) + '%'; };
   const parts = [
-    { n: s.human, label: 'Real shoppers', color: 'var(--bs-human)' },
-    { n: s.suspect, label: 'Not sure', color: 'var(--bs-suspect)' },
+    { n: s.total, label: 'Checked' },
     { n: s.bot, label: 'Bots', color: 'var(--bs-bot)' },
+    { n: s.suspect, label: 'Not sure', color: 'var(--bs-suspect)' },
+    { n: s.human, label: 'Real shoppers', color: 'var(--bs-human)' },
     { n: s.unverified, label: 'Couldn\'t check', color: 'var(--bs-unknown)' },
   ];
-  const pct = (n) => { const p = n / s.total * 100; return p > 0 && p < 1 ? '<1%' : Math.round(p) + '%'; };
-  $('bs-bar').innerHTML = parts.filter(p => p.n > 0).map(p =>
-    '<span style="flex:' + p.n + ' 1 0;background:' + p.color + '"></span>').join('');
-  $('bs-bar').setAttribute('aria-label', 'Out of ' + fmt(s.total) + ': ' +
-    parts.map(p => p.label.toLowerCase() + ' ' + pct(p.n)).join(', '));
-  $('bs-legend').innerHTML = parts.map(p =>
-    '<div><dt><span class="bs-dot" style="background:' + p.color + '"></span>' + p.label + '</dt>' +
-    '<dd>' + fmt(p.n) + '<small>' + pct(p.n) + '</small></dd></div>').join('');
+  $('bs-legend').innerHTML = parts.map((p, i) =>
+    '<div><dt>' + (p.color ? '<span class="bs-dot" style="background:' + p.color + '"></span>' : '') + p.label + '</dt>' +
+    '<dd>' + fmt(p.n) + (i ? '<small>' + pct(p.n) + '</small>' : '') + '</dd></div>').join('');
 
   renderChart(s.bots_by_day || [0, 0, 0, 0, 0, 0, 0]);
 
-  const top = (s.top_reasons || [])[0];
-  if (top && top.count >= 3) {
-    $('bs-insight').innerHTML = 'Most common warning sign: <strong>' + escapeHTML(top.reason) + '</strong> (' +
-      fmt(top.count) + plural(top.count, ' time', ' times') + ')';
-    $('bs-insight').hidden = false;
-  }
+  const reasons = (s.top_reasons || []).slice(0, 4);
+  $('bs-reasons').innerHTML = reasons.length
+    ? reasons.map(r => '<li><b>' + escapeHTML(r.reason) + '</b><span>' + fmt(r.count) + '×</span></li>').join('')
+    : '<li class="bs-reasons-empty">No warning signs this week.</li>';
 }
 
 function renderChart(days) {
   const max = Math.max.apply(null, days.concat([1]));
-  const W = 216, H = 64, slot = W / 7, bw = 16;
+  const top = max <= 4 ? max : Math.ceil(max / 2) * 2; // even top so the midline is a whole number
   const names = [];
   for (let i = 6; i >= 0; i--) {
     names.push(i === 0 ? 'Today' : new Date(Date.now() - i * 864e5).toLocaleDateString(undefined, { weekday: 'short' }));
   }
-  const bars = days.map((v, i) => {
-    const h = v > 0 ? Math.max(4, Math.round(v / max * (H - 4))) : 2;
-    const fill = v > 0 ? 'var(--bs-bot)' : 'var(--bs-line)';
-    return '<rect x="' + (i * slot + (slot - bw) / 2) + '" y="' + (H - h) + '" width="' + bw + '" height="' + h + '" rx="3" fill="' + fill + '"><title>' +
-      names[i] + ': ' + v + plural(v, ' bot', ' bots') + '</title></rect>';
-  }).join('');
   const desc = 'Bots per day, last 7 days: ' + names.map((n, i) => n + ' ' + days[i]).join(', ') + '.';
   $('bs-chart').innerHTML =
-    '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="' + escapeHTML(desc) + '">' + bars + '</svg>' +
-    '<div class="bs-days" aria-hidden="true">' + names.map(n => '<span>' + escapeHTML(n.slice(0, 3) === 'Tod' ? 'Today' : n.slice(0, 3)) + '</span>').join('') + '</div>';
+    '<div class="bs-chart" role="img" aria-label="' + escapeHTML(desc) + '">' +
+      '<div class="bs-yax" aria-hidden="true"><span>' + top + '</span><span>' + (top % 2 ? '' : top / 2) + '</span><span>0</span></div>' +
+      days.map((v, i) => '<div class="bs-col' + (v ? '' : ' zero') + '" title="' + escapeHTML(names[i] + ': ' + v + plural(v, ' bot', ' bots')) + '">' +
+        '<span style="height:' + (v ? Math.max(3, v / top * 100) : 0) + '%"></span></div>').join('') +
+    '</div>' +
+    '<div class="bs-days" aria-hidden="true">' + names.map(n => '<span>' + escapeHTML(n === 'Today' ? 'Today' : n.slice(0, 3)) + '</span>').join('') + '</div>';
 }
 
 // ---- "Needs a look": server-paged, grouped rows ----
@@ -509,9 +541,8 @@ function itemTitle(it) {
 // Be honest about tags: Shopify can only tag orders and customers, never an abandoned checkout.
 function tagState(it) {
   const s = list.s;
-  if (it.type.startsWith('checkouts/')) return it.became_order ? ['', 'Tag goes on the order'] : ['', 'No order placed, so nothing to tag'];
-  if (it.tagged) return ['ok', '✓ Tagged <span class="bs-tag">botsense:' + escapeHTML(it.verdict) + '</span>'];
-  if (s.plan !== 'pro') return ['', 'Not tagged · Free plan'];
+  if (it.type.startsWith('checkouts/')) return it.became_order ? ['', 'Tagged on the order'] : ['', 'No order, nothing to tag'];
+  if (it.tagged) return ['ok', '<span class="bs-tag">botsense:' + escapeHTML(it.verdict) + '</span>'];
   if (!s.tag_orders) return ['', 'Not tagged · tagging is off'];
   return ['', 'Not tagged yet'];
 }
@@ -525,7 +556,8 @@ function itemLink(it) {
 }
 
 function badge(v) {
-  return v === 'bot' ? '<s-badge tone="critical">Bot</s-badge>' : '<s-badge tone="warning">Not sure</s-badge>';
+  return v === 'bot' ? '<span class="bs-verdict"><span class="bs-dot" style="background:var(--bs-bot)"></span>Bot</span>'
+    : '<span class="bs-verdict"><span class="bs-dot" style="background:var(--bs-suspect)"></span>Not sure</span>';
 }
 
 function groupTitle(r) {
@@ -537,9 +569,9 @@ function groupTitle(r) {
 
 function groupState(r) {
   const taggable = r.items.filter(it => !it.type.startsWith('checkouts/'));
-  if (taggable.length === 0) return ['', 'No orders placed, so nothing to tag'];
+  if (taggable.length === 0) return ['', 'No orders, nothing to tag'];
   const tagged = taggable.filter(it => it.tagged).length;
-  if (tagged === taggable.length) return ['ok', '✓ All tagged'];
+  if (tagged === taggable.length) return ['ok', 'All tagged <span class="bs-tag">botsense:' + escapeHTML(r.verdict) + '</span>'];
   if (tagged > 0) return ['', tagged + ' of ' + taggable.length + ' tagged'];
   return tagState(taggable[0]);
 }
@@ -570,12 +602,13 @@ function rowHTML(r) {
   const side = grouped
     ? '<span class="bs-time" title="' + escapeHTML(t.full) + '">' + escapeHTML(t.label) + '</span><span class="bs-time">' + span(new Date(r.at) - new Date(r.since)) + '</span>'
     : '<span class="bs-time" title="' + escapeHTML(t.full) + '">' + escapeHTML(t.label) + '</span>' + itemLink(r);
-  return '<li class="bs-row">' +
-    '<div class="bs-row-pill">' + badge(r.verdict) + '</div>' +
+  return '<li class="bs-row bs-cols">' +
+    badge(r.verdict) +
     '<div class="bs-row-main">' +
-      '<div class="bs-row-title"><b>' + escapeHTML(grouped ? groupTitle(r) : itemTitle(r)) + '</b><span class="bs-state ' + st[0] + '">' + st[1] + '</span></div>' +
+      '<div class="bs-row-title">' + escapeHTML(grouped ? groupTitle(r) : itemTitle(r)) + '</div>' +
       '<div class="bs-row-reason"><span title="' + escapeHTML(reasons[0]) + '">' + escapeHTML(reasons[0]) + '</span>' + toggle + '</div>' + extra +
     '</div>' +
+    '<div class="bs-state ' + st[0] + '">' + st[1] + '</div>' +
     '<div class="bs-row-side">' + side + '</div>' +
   '</li>';
 }
@@ -666,25 +699,50 @@ function initList(s, shopHost, prefetched) {
 function renderActions(s, shopHost) {
   $('bs-orders-link').href = 'https://' + shopHost + '/admin/orders';
   $('bs-customers-link').href = 'https://' + shopHost + '/admin/customers';
-  $('bs-actions-plan').hidden = s.plan === 'pro';
+  $('bs-actions-plan').hidden = true;
 }
 
 function renderSettings(s) {
   const toggle = $('bs-tag-toggle');
   toggle.labelAccessibilityVisibility = 'exclusive'; // the visible title sits beside it already
   toggle.checked = !!s.tag_orders;
-  // Tagging is the Pro feature; Free stores see the verdicts and an upgrade path instead.
-  if (s.plan !== 'pro') {
-    toggle.checked = false;
-    toggle.disabled = true;
-    $('bs-upgrade').hidden = false;
-    $('bs-upgrade-btn').addEventListener('click', () => { window.open(s.upgrade_url, '_top'); });
-  }
   toggle.addEventListener('change', (e) => {
     saveTagOrders(e.target.checked);
     s.tag_orders = e.target.checked;
     if (s.total > 0) renderSummary(s);
   });
+}
+
+const DECISION_TEXT = {
+  would_hold: 'Would have held fulfilment', held: 'Held fulfilment (release it in the order\'s fulfilment section)',
+  hold_failed: 'Tried to hold fulfilment but could not', would_block: 'Would have blocked checkout',
+};
+
+function renderPrevention(s) {
+  const mode = $('bs-mode'), shadow = $('bs-shadow-toggle'), err = $('bs-prev-error');
+  mode.value = s.mode || 'label';
+  shadow.checked = s.shadow !== false;
+  const pro = s.plan === 'pro';
+  mode.disabled = !pro;
+  shadow.disabled = !pro;
+  $('bs-upgrade').hidden = pro;
+  if (!pro) $('bs-upgrade-btn').addEventListener('click', () => { window.open(s.upgrade_url, '_top'); });
+  const save = async (body, revert) => {
+    err.hidden = true;
+    let res;
+    try { res = await saveSettings(body); } catch (e) { res = { ok: false }; }
+    if (!res.ok) {
+      let msg = 'Could not save. Try again.';
+      try { msg = (await res.json()).error || msg; } catch (e) {}
+      err.textContent = msg; err.hidden = false; revert();
+    }
+  };
+  mode.addEventListener('change', () => save({ mode: mode.value }, () => { mode.value = s.mode || 'label'; }));
+  shadow.addEventListener('change', () => save({ shadow: shadow.checked }, () => { shadow.checked = s.shadow !== false; }));
+  const ul = $('bs-decisions');
+  ul.innerHTML = (s.decisions || []).map(d =>
+    '<li><div><h3>' + escapeHTML(DECISION_TEXT[d.action] || d.action) + (d.name ? ' \u00b7 order ' + escapeHTML(d.name) : '') + '</h3><p>' +
+    escapeHTML(d.reason || '') + ' \u00b7 ' + escapeHTML(relativeTime(d.at).label) + '</p></div></li>').join('');
 }
 
 function showError(text) {
@@ -724,6 +782,7 @@ async function main() {
   renderSummary(s);
   renderActions(s, shopHost);
   renderSettings(s);
+  renderPrevention(s);
   if (s.total > 0) await initList(s, shopHost, listReq);
 
   $('bs-skeleton').hidden = true;

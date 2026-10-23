@@ -9,7 +9,7 @@
 
   // ---- behaviour: cheap counters only, passive listeners ----
   const B = { mv: 0, co: 0, ut: 0, cl: 0, tp: 0, cc: 0, kd: 0, wh: 0, sc: 0, tc: 0, fi: -1, pt: '' };
-  let lastMove = 0, lastMoveT = -1e9, iv = [], dirty = false;
+  let lastMove = 0, lastMoveT = -1e9, iv = [], dirty = false, replay = false;
   const first = () => { if (B.fi < 0) B.fi = Math.round(performance.now() - T0); dirty = true; };
   const on = (t, f) => addEventListener(t, f, { passive: true, capture: true });
   on('pointermove', (e) => {
@@ -21,7 +21,7 @@
     lastMove = e.timeStamp; lastMoveT = e.timeStamp;
   });
   on('click', (e) => {
-    if (!e.isTrusted) { B.ut++; return; }
+    if (!e.isTrusted) { if (!replay) B.ut++; return; } // replay: our own re-dispatched checkout click
     B.cl++; first();
     // A mouse click with no pointer movement in the previous second "teleported" there.
     if (e.pointerType === 'mouse' && e.timeStamp - lastMoveT > 1000) B.tp++;
@@ -171,11 +171,16 @@
   addEventListener('blur', () => setTimeout(() => { const a = document.activeElement; if (a && a.tagName === 'IFRAME' && a.closest(PAY)) intent(); }), true);
   const isCheckout = (el) => el && el.closest && el.closest('[name="checkout"], a[href*="/checkout"], button[form][name="checkout"]');
   addEventListener('click', (e) => {
+    if (replay) return;
     const el = isCheckout(e.target);
     if (!el || !token || tagged === token) return;
-    // Hold the click just long enough to tag the cart, then continue to checkout.
+    // Hold the click just long enough to tag the cart, then repeat the same click so the cart form's own
+    // fields (notes, terms checkbox) and the theme's handlers still run; `replay` stops us holding it again.
     e.preventDefault(); e.stopImmediatePropagation();
-    Promise.race([tagCart(), new Promise((r) => setTimeout(r, 1500))]).then(() => { location.href = '/checkout'; });
+    Promise.race([tagCart(), new Promise((r) => setTimeout(r, 1500))]).then(() => {
+      replay = true;
+      try { el.click(); } finally { replay = false; }
+    });
   }, true);
 
   const start = async () => {

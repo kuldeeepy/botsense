@@ -76,6 +76,11 @@ func (e *evidence) verdict() (int, string) {
 		if p > 50 {
 			p = 50
 		}
+		// Reputation alone is never proof: busy traffic or a shared stack can trip it, so it adds to the sum
+		// and combines with other kinds, but can't be one of the two "strong" kinds itself.
+		if k == "reputation" && p > 29 {
+			p = 29
+		}
 		sum += p
 		if p >= 30 {
 			strong++
@@ -91,7 +96,7 @@ func (e *evidence) verdict() (int, string) {
 }
 
 // pageEvidence collects everything known about one page session. Caller holds store.mu.
-func pageEvidence(s *Session, trapped bool) *evidence {
+func pageEvidence(s *Session, trapped int) *evidence {
 	e := newEvidence()
 	family, uaOS := uaInfo(s.UA)
 	relay, tor := relayIPs.has(s.IP), torIPs.has(s.IP)
@@ -102,8 +107,13 @@ func pageEvidence(s *Session, trapped bool) *evidence {
 	if family == "" {
 		e.add("network", 30, "ua_not_browser")
 	}
-	if trapped {
+	// One /t/ hit can come from anyone on a shared address (office, CGNAT, VPN) and anyone can fetch it, so a
+	// single hit is only reputation; repeated hits are the crawler pattern the trap exists to catch.
+	switch {
+	case trapped >= 3:
 		e.proof("honeypot_ip")
+	case trapped > 0:
+		e.add("reputation", 20, fmt.Sprintf("honeypot_ip_%d_hits", trapped))
 	}
 
 	// Network: TLS stack, first packet and round-trip physics all describe the same path, so they share one kind.
@@ -137,7 +147,8 @@ func pageEvidence(s *Session, trapped bool) *evidence {
 	sameIP, ips := 0, map[string]bool{}
 	key := s.JA4 + "|" + s.SYN.Opts + "|" + s.UA
 	for _, o := range store.sessions {
-		if o == s || time.Since(o.Created) > 10*time.Minute {
+		// Same shop only: a shared browser build across unrelated stores says nothing about this shopper.
+		if o == s || o.Shop != s.Shop || time.Since(o.Created) > 10*time.Minute {
 			continue
 		}
 		if o.IP == s.IP {
@@ -161,15 +172,19 @@ func pageEvidence(s *Session, trapped bool) *evidence {
 			e.add("quirk", 25, "no_js_followup")
 		}
 	} else {
+		// A slow device, an extension or a script error can fail these alone, so they are one device
+		// signal, not proof. A wrong answer is different: only something that ran our code differently gets it wrong.
 		if !s.PowOK {
-			e.proof("bad_pow")
+			e.add("device", 40, "bad_pow")
 		}
 		switch s.ChallengeState {
 		case "ok":
 		case "csp":
 			e.add("device", 30, "challenge_blocked_by_csp")
-		default:
-			e.proof("challenge_" + s.ChallengeState)
+		case "wrong":
+			e.proof("challenge_wrong")
+		default: // missing, err
+			e.add("device", 40, "challenge_"+s.ChallengeState)
 		}
 		jsEvidence(s, family, uaOS, e)
 	}
@@ -273,6 +288,7 @@ func score(s *Session) {
 	e := pageEvidence(s, trapped)
 	s.Score, s.Verdict = e.verdict()
 	s.Reasons = e.why
+	rememberVerdict(s.SID, s.Score, s.Verdict, s.Reasons)
 }
 
 // checkoutScore judges the whole visit at checkout: the token's page plus every page of the same visitor.

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Privacy policy — Botsense</title>
+<meta name="description" content="What Botsense collects to tell bots from real shoppers, what it never collects, and how long it keeps data.">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="css/site.css?v=8">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <mask id="m-cut"><rect width="64" height="64" fill="#fff"/><g transform="rotate(40 33 32)"><path d="M20.5 28.5a3.6 3.6 0 1 0 0.01 0Z" fill="#000"/></g><rect x="33" y="30" width="5" height="8" rx="1.6" fill="#000"/><rect x="42" y="30" width="5" height="8" rx="1.6" fill="#000"/></mask>
+    <symbol id="mark" viewBox="0 0 64 64"><g mask="url(#m-cut)"><g transform="rotate(40 33 32)" fill="currentColor"><path stroke="currentColor" stroke-width="3" stroke-linejoin="round" d="M24 15H49A8 8 0 0 1 57 23V41A8 8 0 0 1 49 49H24L9 35.5A4.6 4.6 0 0 1 9 28.5Z"/></g></g></symbol>
+    <symbol id="check" viewBox="0 0 16 16"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="in">
+    <a class="brand" href="index.html"><svg aria-hidden="true"><use href="#mark"/></svg>Botsense</a>
+    <nav class="nav" aria-label="Primary">
+      <a href="index.html#how">How it works</a>
+      <a href="index.html#safe">Safety</a>
+      <a href="index.html#pricing">Pricing</a>
+      <a href="index.html#faq">FAQ</a>
+    </nav>
+    <div class="cta">
+      <a class="btn btn-ink btn-sm" href="index.html#pricing" data-install>Add to Shopify</a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+<div class="wrap">
+  <section class="sec doc-sec">
+  <article class="doc">
+  <p class="label"><i></i>Legal</p>
+  <h1>Privacy policy</h1>
+  <p class="updated">Last updated October 23, 2026</p>
+
+  <p>Botsense scores visits and checkouts on a merchant&rsquo;s Shopify store to label traffic as human, suspect, or bot. On the paid plan it can also act on orders and checkouts it has proven to come from bots. This page explains what we collect to do that, what we deliberately don&rsquo;t collect, and how long we keep it.</p>
+
+  <h2>What we do not collect</h2>
+  <ul>
+    <li>We do not store customer email addresses. Labels and holds are written to your Shopify admin, where Shopify keeps them.</li>
+    <li>We do not store names, shipping addresses, or payment details. Those stay inside Shopify.</li>
+    <li>We do not build an advertising profile of any shopper.</li>
+  </ul>
+
+  <h2>What we collect, and why</h2>
+  <ul>
+    <li><strong>Network signals.</strong> TLS and TCP fingerprint data and round trip timing, used to tell a real device from a relay, proxy, or automated client.</li>
+    <li><strong>Browser integrity signals.</strong> The result of a layout challenge answered once per session, and any contradictions between what a browser claims about itself and how it actually behaves.</li>
+    <li><strong>Behavioural signals.</strong> Pointer and input event shape, used to tell real mouse or trackpad hardware from synthetic input.</li>
+    <li><strong>IP address.</strong> Used as part of the network signal above. Deleted automatically after 30 days.</li>
+  </ul>
+
+  <h2>Retention</h2>
+  <p>IP addresses are deleted after 30 days. Verdicts (human, suspect, bot), the reasons behind them, and a record of any hold or block we applied (or would have applied in shadow mode) are kept for 30 days so merchants can review flagged orders. They are never linked back to a stored email address because we don&rsquo;t store one. Orders held on the paid plan carry a hold and a tag in Shopify, which stay in the merchant&rsquo;s admin until the merchant releases or removes them.</p>
+
+  <h2>What the paid plan can do</h2>
+  <p>On the paid plan a merchant can choose to hold fulfillment on orders from visitors we have proven to be bots, and to stop those visitors at checkout. Both start in shadow mode, where we only record what we would have done, and the merchant switches them to live. Checkout blocking uses a short list of bot sessions that we prepare in advance and store in the shop&rsquo;s own Shopify settings for at most six hours; it is applied only to sessions on that list. The free plan only labels and never holds or blocks anything.</p>
+
+  <h2>Fail open</h2>
+  <p>If our scoring service is unreachable, the storefront and checkout continue exactly as if the app were not installed. No visit or checkout is held up waiting on us. If the prepared list cannot be read, or anything in the checkout check fails, the checkout goes through.</p>
+
+  <h2>GDPR</h2>
+  <p>We implement Shopify&rsquo;s mandatory GDPR webhooks: customer data request, customer redaction, and shop redaction. A data subject request submitted through the merchant&rsquo;s store is honoured within the required window.</p>
+
+  <h2>Who sees this data</h2>
+  <p>Only the merchant who installed the app can see their own store&rsquo;s dashboard, flagged orders, and verdicts. We do not sell or share data across merchants.</p>
+
+  <h2>Contact</h2>
+  <p>Questions about this policy or a data request can go to <a href="mailto:support@botsense.app">support@botsense.app</a>.</p>
+</article>
+  </section>
+  <footer class="foot">
+    <a class="brand" href="index.html"><svg aria-hidden="true"><use href="#mark"/></svg>Botsense</a>
+    <nav aria-label="Footer">
+      <a href="index.html#how">How it works</a>
+      <a href="index.html#pricing">Pricing</a>
+      <a href="privacy-policy.html">Privacy</a>
+      <a href="mailto:support@botsense.app">Support</a>
+    </nav>
+    <div class="legal"><span>© 2026 Botsense. Not affiliated with or endorsed by Shopify.</span><span>Free labels only. Paid acts on proven bots only.</span></div>
+  </footer>
+</div>
+</main>
+</body>
+</html>

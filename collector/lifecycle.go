@@ -27,14 +27,22 @@ func handleLifecycle(w http.ResponseWriter, r *http.Request) {
 		// The offline token dies with the uninstall anyway, so delete it (and settings/plan cache) right
 		// away rather than waiting on shop/redact - that's Shopify's separate 48h-delayed GDPR flow and
 		// only concerns verdict/session data, which we deliberately keep until it arrives (see compliance.go).
+		tok, hadTok := offlineToken(shop)
 		shopsDB.mu.Lock()
 		shopDeleteLocked(shop)
 		shopsDB.mu.Unlock()
 		clearPlanCache(shop)
+		dropShopState(shop)
+		if hadTok { // best effort: the token is usually revoked already, Shopify also removes app metafields/validations itself
+			goAsync(func() { syncShopMeta(shop, tok) })
+		}
 		log.Printf("app/uninstalled shop=%s: token+settings deleted, verdict data kept pending shop/redact", shop)
 	case "app_subscriptions/update":
 		// Plan changed (upgrade/downgrade/cancel) - drop the cached plan so the next summary call re-queries.
 		clearPlanCache(shop)
+		// effectiveMode checks the plan at action time, so this is already "label" for a downgraded shop;
+		// the background step also resets saved settings and rewrites the Function's mode metafield.
+		goAsync(func() { downgradeIfNotPro(shop) })
 		var p struct {
 			AppSubscription struct {
 				Name   string `json:"name"`

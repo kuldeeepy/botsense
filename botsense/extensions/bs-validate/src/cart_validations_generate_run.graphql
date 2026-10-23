@@ -1,0 +1,15 @@
+query CartValidationsGenerateRunInput {
+  cart {
+    attribute(key: "_bs") {
+      value
+    }
+  }
+  shop {
+    mode: metafield(namespace: "$app:botsense", key: "mode") {
+      value
+    }
+    blocked: metafield(namespace: "$app:botsense", key: "blocked_sids") {
+      value
+    }
+  }
+}
