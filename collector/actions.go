@@ -492,6 +492,26 @@ func flushBlocked(shop string) {
 	}
 }
 
+// pruneBlockedLists rewrites the list of any shop that still holds an expired entry. The checkout Function
+// cannot read the clock, so expiry has to happen here, even when no new bot has registered.
+func pruneBlockedLists() {
+	cut := time.Now().Add(-blockedMaxAge).Unix()
+	var stale []string
+	blockMu.Lock()
+	for shop, st := range blocked {
+		for _, e := range st.list {
+			if e.At < cut {
+				stale = append(stale, shop)
+				break
+			}
+		}
+	}
+	blockMu.Unlock()
+	for _, shop := range stale {
+		goAsync(func() { flushBlocked(shop) })
+	}
+}
+
 func dropShopState(shop string) {
 	blockMu.Lock()
 	delete(blocked, shop)
