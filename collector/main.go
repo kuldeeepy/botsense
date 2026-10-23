@@ -786,6 +786,7 @@ func (st *Store) janitor() {
 	}()
 	for range time.Tick(5 * time.Minute) {
 		pruneProbes()
+		pruneBlockedLists()
 		heldMu.Lock()
 		for g, t := range heldOrders {
 			if time.Since(t) > 24*time.Hour {

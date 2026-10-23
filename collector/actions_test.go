@@ -439,6 +439,31 @@ func TestBlockedListCoalescesCapsAndExpires(t *testing.T) {
 	}
 }
 
+func TestPruneBlockedListsExpiresWithoutNewBots(t *testing.T) {
+	setup(t, "pro")
+	shop := "prune.myshopify.com"
+	addShop(shop, shopRec{TagOrders: true, Mode: modeBlock, Shadow: fbool(false)})
+	var last string
+	adminGQL = func(_, _, q string, vars map[string]any) (map[string]any, error) {
+		if strings.Contains(q, "shop { id }") {
+			return map[string]any{"shop": map[string]any{"id": "gid://shopify/Shop/1"}}, nil
+		}
+		for _, m := range vars["m"].([]map[string]string) {
+			if m["key"] == "blocked_sids" {
+				last = m["value"]
+			}
+		}
+		return map[string]any{}, nil
+	}
+	blockMu.Lock()
+	blocked[shop] = &blockState{list: []blockEntry{{SID: "old", At: time.Now().Add(-7 * time.Hour).Unix()}}}
+	blockMu.Unlock()
+	pruneBlockedLists()
+	if last != "[]" {
+		t.Fatalf("an expired entry must be removed by the timer, wrote %q", last)
+	}
+}
+
 func itoa(i int) string { b, _ := json.Marshal(i); return string(b) }
 
 func TestNoBlockedListWrittenWhenNotLive(t *testing.T) {

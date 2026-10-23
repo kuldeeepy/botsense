@@ -3,6 +3,7 @@ api_version = "2026-10"
 [[extensions]]
 name = "t:name"
 handle = "bs-validate"
+uid = "96e97b24-0200-15bf-b235-fc8f45b60c656ecd9f30"
 type = "function"
 description = "t:description"
 

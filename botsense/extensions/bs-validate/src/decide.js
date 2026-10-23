@@ -1,16 +1,16 @@
 // @ts-check
 // Pure decision logic. FAIL OPEN: any doubt or error returns false (allow).
 
-export const WINDOW_SECONDS = 6 * 60 * 60;
+// Shopify Functions run in a sandbox with no clock (Date.now() is not the real time), so the Function can
+// not judge an entry's age. The collector expires entries after 6 hours and rewrites the list (actions.go).
 export const MESSAGE =
   "We couldn't verify this checkout. Please reload the page and try again, or contact the store.";
 
 /**
  * @param {*} input  run-input (cart attribute + shop metafields)
- * @param {number} [nowSeconds] unix seconds (injectable for tests)
  * @returns {boolean} true only when checkout must be blocked
  */
-export function shouldBlock(input, nowSeconds = Math.floor(Date.now() / 1000)) {
+export function shouldBlock(input) {
   try {
     if (input?.shop?.mode?.value !== "block") return false;
 
@@ -26,10 +26,8 @@ export function shouldBlock(input, nowSeconds = Math.floor(Date.now() / 1000)) {
 
     for (const e of list) {
       if (!e || typeof e !== "object" || e.sid !== sid) continue;
-      const at = Number(e.at);
-      if (!Number.isFinite(at)) continue;
-      const age = nowSeconds - at;
-      if (age <= WINDOW_SECONDS && age >= -300) return true;
+      if (!Number.isFinite(Number(e.at))) continue; // malformed entry: ignore it
+      return true;
     }
     return false;
   } catch {
