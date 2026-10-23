@@ -115,6 +115,7 @@ func main() {
 	mux.HandleFunc("/c", cors(limit("c", 300, handleCollect)))
 	mux.HandleFunc("/b", cors(limit("b", 600, handleBehavior)))
 	mux.HandleFunc("/bn", cors(limit("bn", 300, handleBuyNow)))
+	mux.HandleFunc("/bench/verdicts", limit("bench", 120, handleBenchVerdicts))
 	mux.HandleFunc("/t/", handleTrap)
 	mux.HandleFunc("/healthz", handleHealthz)
 	mux.HandleFunc("/robots.txt", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "User-agent: *\nDisallow: /\n") })
@@ -410,6 +411,7 @@ type checkoutLog struct {
 	Name      string    `json:"name,omitempty"`   // order name like "#1042", orders only
 	Tagged    bool      `json:"tagged,omitempty"` // set by markTagged once tagsAdd succeeded
 	Action    string    `json:"action,omitempty"` // would_hold | held | hold_failed | would_block, set by markAction
+	Bench     string    `json:"bench,omitempty"`  // test tag from the `bench` note attribute (see bench.go)
 }
 
 func handleWebhook(w http.ResponseWriter, r *http.Request) {
@@ -441,6 +443,11 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
 	for _, a := range p.NoteAttributes {
 		if a.Name == "_bs" {
 			cl.Token, _ = a.Value.(string)
+		}
+		if a.Name == "bench" {
+			if v, _ := a.Value.(string); benchTagRe.MatchString(clip(v, 80)) {
+				cl.Bench = clip(v, 80)
+			}
 		}
 	}
 	for _, t := range strings.Split(p.Tags, ",") {
