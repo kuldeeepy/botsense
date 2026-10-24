@@ -35,6 +35,7 @@ Counts: 1 Critical, 8 High, 9 Medium, 5 Low, 2 Info.
 | RT-23 | Low | Hardening | No webhook dedupe or replay guard; proxy signature has no timestamp check; `landing_site` logged with `%v` | FIXED (regression test: TestRegressWebhookDedupeByID, TestRegressProxyTimestampWindow) |
 | RT-24 | Info | Edge | Caddy returns 200 `ok` for any unknown path on :443 | CONFIRMED-live |
 | RT-25 | Info | Held up | Auth, HMAC, JWT, debug isolation, bench key and input limits all held | CONFIRMED-live / CODE-READ |
+| RT-26 | High | Evasion | Cart API bots exempt through the `/cart/` prefix | FIXED (regression test: TestRegressCartAPIIsNotAnOffsiteEntry) |
 
 ## Details (attack, impact, fix, effort)
 
@@ -149,6 +150,14 @@ internal views are not exposed, but monitors see green on any path.
 401. `/proxy/*` with no or bad signature: 401. `/bench/verdicts` and `/debug/*` on :8443: 404. Malformed input to
 `/c` and `/b` handled. JWT checks signature, `aud`, `exp`/`nbf`, `dest`. No SSRF. Plan gating re-checked at action
 time; the Function is fail-open.
+
+**RT-26 Cart API bots exempt through the /cart/ prefix.** Found by the e2e matrix (bot-api-direct-cart,
+bot-api-burst). `offsiteEntry` treated any landing path starting with `/cart/` as an email/ad permalink, so a bot whose
+first request was `/cart/add.js` (or `update`, `change`, `clear`, with or without `.js`) got `unverified` with
+`no_token_offsite_entry:/cart/add.js?...` for a single cart and for a burst of six, and was never judged. Fix:
+`isCartPermalink` accepts only `/cart/<variant>:<qty>[,...]` on the parsed path; cart API paths fall through to the
+tokenless branch (probe-health guard, then `suspect` / `no_browser_token` and the burst rules; never tagged, never
+block-eligible).
 
 ## Browser scenarios proposed for the e2e harness (E = result today, D = result it should give)
 
