@@ -307,7 +307,7 @@ func TestHeadlineText(t *testing.T) {
 		{"hold live", 4, 0, 1, modeHold, false, true, false, "4 bot orders flagged, 1 held for you", "Held orders wait in your fulfillment queue until you release them."},
 		{"hold live nothing held", 4, 0, 0, modeHold, false, true, false, "4 bot orders flagged this week", "Held orders wait in your fulfillment queue"},
 		{"block live", 2, 0, 0, modeBlock, false, true, false, "2 bot orders flagged this week", "Held orders wait"},
-		{"hold test mode", 4, 0, 0, modeHold, true, true, false, "4 bot orders flagged this week", "Preview mode is on: BotSense shows what it would hold or block, without doing it."},
+		{"hold test mode", 4, 0, 0, modeHold, true, true, false, "4 bot orders flagged this week", "Preview mode is on. Nothing is held or blocked yet."},
 		{"paused", 4, 2, 1, modeHold, false, true, true, "BotSense is paused", "Nothing is being checked or changed."},
 	}
 	for _, c := range cases {

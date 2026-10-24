@@ -1,7 +1,7 @@
 # Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
 
 client_id = "5106b920a85e17f5bf3fc7ad48c04956"
-name = "botsense"
+name = "Botsense"
 application_url = "https://bot.130-210-17-63.sslip.io/app"
 embedded = true
 

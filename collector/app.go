@@ -556,7 +556,7 @@ func headlineFor(orders, signups int, mode string, shadow, tagging, paused bool,
 			support = "Each one is listed below so you can decide what to do."
 		}
 	case shadow:
-		support = "Preview mode is on: BotSense shows what it would hold or block, without doing it."
+		support = "Preview mode is on. Nothing is held or blocked yet."
 	default:
 		if held > 0 {
 			head = fmt.Sprintf("%d bot %s flagged, %d held for you", orders, noun, held)
