@@ -11,7 +11,10 @@
   const B = { mv: 0, co: 0, ut: 0, cl: 0, tp: 0, cc: 0, kd: 0, wh: 0, sc: 0, tc: 0, fi: -1, pt: '' };
   let lastMove = 0, lastMoveT = -1e9, iv = [], dirty = false, replay = false;
   const first = () => { if (B.fi < 0) B.fi = Math.round(performance.now() - T0); dirty = true; };
-  const on = (t, f) => addEventListener(t, f, { passive: true, capture: true });
+  // Every listener goes through add() so a paused store can take them all back off.
+  const L = [];
+  const add = (t, f, o) => { addEventListener(t, f, o); L.push([t, f, o]); };
+  const on = (t, f) => add(t, f, { passive: true, capture: true });
   on('pointermove', (e) => {
     B.mv++; first();
     if (!e.isTrusted) B.ut++;
@@ -34,7 +37,7 @@
   on('scroll', () => { B.sc++; });
   on('touchstart', (e) => { if (!e.isTrusted) { B.ut++; return; } B.tc++; first(); });
   // Newsletter/account forms create customers, not carts, so the token rides in the tags field.
-  addEventListener('submit', (e) => {
+  add('submit', (e) => {
     const t = e.target?.querySelector?.('input[name="contact[tags]"]');
     if (t && window.__bsToken && !t.value.includes('bs-')) t.value = (t.value ? t.value + ',' : '') + 'bs-' + window.__bsToken;
   }, true);
@@ -154,7 +157,7 @@
       body: JSON.stringify({ attributes: { _bs: token } }) }).catch(() => { tagged = ''; });
   };
   const _fetch = window.fetch.bind(window);
-  window.fetch = function (input, init) {
+  const patched = window.fetch = function (input, init) {
     const p = _fetch(input, init);
     const u = String(input && input.url ? input.url : input);
     if (/\/cart\/(add|change|update)/.test(u) && !/attributes/.test(String(init && init.body))) p.then(() => tagCart());
@@ -167,10 +170,10 @@
     let vid = ''; try { vid = localStorage.getItem('_bsv') || ''; } catch (e) {}
     navigator.sendBeacon(H + '/bn', JSON.stringify({ sid, vid, variant: v ? v.value : '' }));
   };
-  addEventListener('click', (e) => { if (e.isTrusted && e.target?.closest?.(PAY)) intent(); }, true);
-  addEventListener('blur', () => setTimeout(() => { const a = document.activeElement; if (a && a.tagName === 'IFRAME' && a.closest(PAY)) intent(); }), true);
+  add('click', (e) => { if (e.isTrusted && e.target?.closest?.(PAY)) intent(); }, true);
+  add('blur', () => setTimeout(() => { const a = document.activeElement; if (a && a.tagName === 'IFRAME' && a.closest(PAY)) intent(); }), true);
   const isCheckout = (el) => el && el.closest && el.closest('[name="checkout"], a[href*="/checkout"], button[form][name="checkout"]');
-  addEventListener('click', (e) => {
+  add('click', (e) => {
     if (replay) return;
     const el = isCheckout(e.target);
     if (!el || !token || tagged === token) return;
@@ -187,14 +190,19 @@
     let vid = '';
     try { vid = localStorage.getItem('_bsv') || (localStorage.setItem('_bsv', crypto.randomUUID()), localStorage.getItem('_bsv')); } catch (e) {}
     const s = await post('/s', { shop: window.Shopify?.shop || location.host, path: location.pathname + (/[?&]bench=/.test(location.search) ? location.search : ''), vid }).then((r) => r.json());
+    if (s.paused) { // the merchant paused BotSense: take every hook back off and do nothing else
+      L.forEach(([t, f, o]) => removeEventListener(t, f, o));
+      if (window.fetch === patched) window.fetch = _fetch;
+      return;
+    }
     sid = s.sid; token = s.token; chSrc = s.ch || ''; window.__bsToken = token;
     tagCart();
     const w = new Worker(URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' })));
     w.onmessage = ({ data }) => idle(() => collect(sid, data.w, data.nonce));
     w.postMessage({ H, sid, seed: s.seed, bits: s.bits });
     setInterval(flush, 5000);
-    addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flush());
-    addEventListener('pagehide', flush);
+    add('visibilitychange', () => document.visibilityState === 'hidden' && flush());
+    add('pagehide', flush);
   };
 
   idle(() => start().catch(() => {}));

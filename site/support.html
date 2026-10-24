@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Help and support — Botsense</title>
+<meta name="description" content="How to set up Botsense, choose how it responds, review held orders, and contact us.">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="css/site.css?v=8">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <mask id="m-cut"><rect width="64" height="64" fill="#fff"/><g transform="rotate(40 33 32)"><path d="M20.5 28.5a3.6 3.6 0 1 0 0.01 0Z" fill="#000"/></g><rect x="33" y="30" width="5" height="8" rx="1.6" fill="#000"/><rect x="42" y="30" width="5" height="8" rx="1.6" fill="#000"/></mask>
+    <symbol id="mark" viewBox="0 0 64 64"><g mask="url(#m-cut)"><g transform="rotate(40 33 32)" fill="currentColor"><path stroke="currentColor" stroke-width="3" stroke-linejoin="round" d="M24 15H49A8 8 0 0 1 57 23V41A8 8 0 0 1 49 49H24L9 35.5A4.6 4.6 0 0 1 9 28.5Z"/></g></g></symbol>
+    <symbol id="check" viewBox="0 0 16 16"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="in">
+    <a class="brand" href="index.html"><svg aria-hidden="true"><use href="#mark"/></svg>Botsense</a>
+    <nav class="nav" aria-label="Primary">
+      <a href="index.html#how">How it works</a>
+      <a href="index.html#safe">Safety</a>
+      <a href="index.html#pricing">Pricing</a>
+      <a href="index.html#faq">FAQ</a>
+    </nav>
+    <div class="cta">
+      <a class="btn btn-ink btn-sm" href="index.html#pricing" data-install>Add to Shopify</a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+<div class="wrap">
+  <section class="sec doc-sec">
+  <article class="doc">
+  <p class="label"><i></i>Support</p>
+  <h1>Help and support</h1>
+  <p class="updated">Last updated October 24, 2026</p>
+
+  <p>Everything you need to set up Botsense, choose how it responds to bots, and get help from a person.</p>
+
+  <h2>Set up in three steps</h2>
+  <ul>
+    <li><strong>Install from Shopify.</strong> Add Botsense from the Shopify App Store and approve the permissions.</li>
+    <li><strong>Turn on the Botsense app embed.</strong> In your admin go to Online Store, then Themes, then Customize. Open App embeds, switch Botsense on, and click Save. Botsense needs an online store to work.</li>
+    <li><strong>Open Botsense in your admin.</strong> The app home shows the visits, checkouts, orders and sign-ups it has labeled, each with a plain-English reason.</li>
+  </ul>
+
+  <h2>What Botsense does</h2>
+  <p>Botsense labels each visit, checkout, order and sign-up as human, suspect, or bot. Labeling is free. It adds tags to orders and customers in your Shopify admin so you can filter and review them. On the Pro plan, Botsense can also hold fulfillment on orders it has proven to come from bots, and can stop proven bots at checkout. Both start in a test period where Botsense only records what it would have done.</p>
+
+  <h2>Choose how Botsense responds</h2>
+  <p>Open Botsense in your admin and pick a protection level. Holding and blocking are part of the Pro plan.</p>
+  <ul>
+    <li><strong>Label only.</strong> Botsense tags suspect and bot activity and never holds an order or blocks a checkout. This is the default.</li>
+    <li><strong>Hold bot orders.</strong> Botsense places a fulfillment hold on orders it has proven to come from bots, so nothing ships until you decide.</li>
+    <li><strong>Also block at checkout.</strong> As well as holding orders, Botsense stops sessions it has proven to be bots from completing checkout.</li>
+    <li><strong>Test first.</strong> When this option is on, Botsense only shows what it would have done. No order is held and no checkout is blocked. Turn it off when you are happy with what you see.</li>
+  </ul>
+
+  <h2>Review or release a held order</h2>
+  <ul>
+    <li>Open the order in your Shopify admin. Held orders carry a Botsense tag.</li>
+    <li>Scroll to the fulfillment section of the order.</li>
+    <li>Choose Release hold. The order can then be fulfilled as normal. Release it if you know the order is genuine.</li>
+  </ul>
+
+  <h2>Keep fake sign-ups out of your emails</h2>
+  <p>Botsense tags customers it labels as bots with <strong>botsense:bot</strong>, and suspect ones with <strong>botsense:suspect</strong>. In Shopify, create a customer segment that excludes the botsense:bot tag, and send your campaigns to that segment. If you use Shopify Flow, you can also build a workflow that reacts to the tag. Tagging customers is on whenever tagging is turned on in Botsense settings.</p>
+
+  <h2>Common questions</h2>
+  <ul>
+    <li><strong>Does it slow my store?</strong> Botsense runs a small script from the theme app embed, and checkout never waits for it.</li>
+    <li><strong>What about VPN, privacy browser, screen reader and remote desktop users?</strong> One trait on its own is not enough to call a visitor a bot. Botsense only holds or blocks when the evidence shows an automated browser, and your test period lets you check this before anything is live.</li>
+    <li><strong>What data is stored?</strong> No customer names, emails or addresses. Read the <a href="privacy-policy.html">privacy policy</a> for the full list and retention times.</li>
+    <li><strong>What if Botsense is offline?</strong> Your store and checkout keep working as if the app were not installed.</li>
+    <li><strong>How do I uninstall?</strong> In your admin go to Settings, then Apps, find Botsense and choose Uninstall. Botsense data is kept for 30 days and then deleted. Tags already written to your orders and customers stay in Shopify until you remove them.</li>
+  </ul>
+
+  <h2>Contact us</h2>
+  <p>Email <a href="mailto:support@getchatbait.com">support@getchatbait.com</a>. We reply within one business day. Please include your store address (your-store.myshopify.com) and the order number if your question is about an order.</p>
+</article>
+  </section>
+  <footer class="foot">
+    <a class="brand" href="index.html"><svg aria-hidden="true"><use href="#mark"/></svg>Botsense</a>
+    <nav aria-label="Footer">
+      <a href="index.html#how">How it works</a>
+      <a href="index.html#pricing">Pricing</a>
+      <a href="privacy-policy.html">Privacy</a>
+      <a href="support.html">Support</a>
+    </nav>
+    <div class="legal"><span>© 2026 Botsense. Not affiliated with or endorsed by Shopify.</span><span>Free labels only. Paid acts on proven bots only.</span></div>
+  </footer>
+</div>
+</main>
+</body>
+</html>

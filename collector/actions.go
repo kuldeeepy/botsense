@@ -38,7 +38,13 @@ func modeForPlan(shop, plan string) string {
 }
 
 // effectiveMode is evaluated at action time. activePlan falls back to "free" on any error.
-func effectiveMode(shop string) string { return modeForPlan(shop, activePlanFn(shop)) }
+// A paused shop never acts, whatever was saved.
+func effectiveMode(shop string) string {
+	if shopPaused(shop) {
+		return modeLabel
+	}
+	return modeForPlan(shop, activePlanFn(shop))
+}
 
 // shadowOn: nil (never set) means shadow, so new and unspecified shops never act for real by accident.
 func shadowOn(shop string) bool {
@@ -49,6 +55,9 @@ func shadowOn(shop string) bool {
 // metaMode is the value of the $app:botsense/mode shop metafield the checkout Function reads.
 // "block" only when Pro AND mode block AND shadow off.
 func metaMode(shop string) string {
+	if shopPaused(shop) {
+		return "off"
+	}
 	switch eff := effectiveMode(shop); {
 	case eff == modeLabel:
 		return "off"
@@ -637,7 +646,7 @@ func syncAllShopMeta() {
 	var shops []string
 	shopsDB.mu.Lock()
 	for s, r := range shopsDB.m {
-		if r.Mode == modeHold || r.Mode == modeBlock {
+		if r.Mode == modeHold || r.Mode == modeBlock || r.Paused {
 			shops = append(shops, s)
 		}
 	}
