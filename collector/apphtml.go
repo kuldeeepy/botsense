@@ -482,9 +482,14 @@ function attnRow(it, host) {
     '<s-table-cell><span class="bs-when" title="' + escapeHTML(t.full) + '">' + escapeHTML(t.label) + '</span></s-table-cell></s-table-row>';
 }
 
-function renderAttention(s, host) {
+const attn = { open: false, s: null, host: '' };
+function initAttention() {
+  $('bs-more-btn').addEventListener('click', () => { attn.open = !attn.open; renderAttention(attn.s, attn.host, true); });
+}
+function renderAttention(s, host, keep) {
   const items = s.attention || [];
-  let open = false;
+  attn.s = s; attn.host = host;
+  const open = attn.open;
   const draw = () => {
     const shown = open ? items : items.slice(0, SHOW_FIRST);
     $('bs-rows').innerHTML = shown.map(it => attnRow(it, host)).join('');
@@ -499,7 +504,6 @@ function renderAttention(s, host) {
     $('bs-more-note').textContent = 'Plus ' + fmt(older) + ' older ' + plural(older, 'item', 'items') + '. Filter your Shopify admin by the botsense tags to see them all.';
     $('bs-more').hidden = extra <= 0 && older <= 0;
   };
-  $('bs-more-btn').addEventListener('click', () => { open = !open; draw(); });
   draw();
   $('bs-table').hidden = items.length === 0;
   $('bs-count').hidden = items.length === 0;
@@ -531,7 +535,7 @@ function renderSettings(s, cur) {
   const pro = s.plan === 'pro';
   const radios = document.querySelectorAll('input[name=bs-mode]');
   const shadow = $('bs-shadow'), tag = $('bs-tag'), saved = $('bs-saved'), err = $('bs-err');
-  const repaint = () => { renderStrips(s, cur); renderHero(s, cur); };
+  const repaint = () => paintAll();
   let fade;
   const say = (ok) => {
     clearTimeout(fade);
@@ -547,13 +551,13 @@ function renderSettings(s, cur) {
     let res;
     try { res = await saveSettings(body); } catch (e) { res = { ok: false }; }
     const ok = !!res.ok;
-    if (ok) { apply(); say(true); }
+    if (ok) { apply(); say(true); await refresh(); }
     else {
       let msg = 'Could not save. Try again.';
       try { msg = (await res.json()).error || msg; } catch (e) {}
       fail(msg);
     }
-    repaint();
+    if (!ok) repaint();
     return ok;
   };
   // Pro options on Free are dimmed and never call the API; the upgrade button is the way forward.
@@ -594,6 +598,37 @@ function renderSettings(s, cur) {
   $('bs-resume-banner').addEventListener('click', resume);
 }
 
+// ---- one source of truth: state.s is the last server summary, state.cur the settings painted from it ----
+const state = { s: null, cur: null, at: 0 };
+function paintAll() {
+  const s = state.s, cur = state.cur;
+  let host = '';
+  try { host = new URL(s.embed_url).host; } catch (e) {}
+  renderHero(s, cur);
+  renderStrips(s, cur);
+  const empty = s.total === 0;
+  $('bs-empty').hidden = !empty;
+  $('bs-attn').hidden = empty;
+  if (!empty) renderAttention(s, host);
+  $('bs-loading').hidden = true;
+  document.querySelector('s-page').removeAttribute('aria-busy');
+  $('bs-hero').hidden = false;
+  $('respond-card').hidden = false;
+  $('bs-footer').hidden = false;
+  state.at = Date.now();
+}
+// Pull the server's view again and repaint. Keeps the old screen if the call fails.
+async function refresh() {
+  const fresh = await fetchSummary();
+  if (!fresh || !state.s) return false;
+  Object.keys(state.s).forEach(k => { delete state.s[k]; });
+  Object.assign(state.s, fresh);
+  Object.assign(state.cur, curFrom(fresh));
+  paintAll();
+  return true;
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && tabs.loaded && Date.now() - state.at > 5000) refresh(); });
+
 // ---- two views (the iframe cannot scroll, so no scrolling anywhere) ----
 const tabs = { cur: 'overview', loaded: false };
 function moveInk() {
@@ -615,6 +650,7 @@ function showTab(name, focusOption) {
     $('tab-protection').hidden = name !== 'protection';
   }
   try { sessionStorage.setItem('bs-tab', name); } catch (e) {}
+  if (name === 'overview' && tabs.loaded && state.s && Date.now() - state.at > 2000) refresh();
   if (focusOption && tabs.loaded) {
     const card = $('respond-card');
     const sel = card.querySelector('input[name=bs-mode]:checked:not(:disabled)') || card.querySelector('input[name=bs-mode]:not(:disabled)');
@@ -653,6 +689,20 @@ function showError(text) {
 }
 $('bs-retry').addEventListener('click', () => location.reload());
 
+// One place that turns a server summary into what the page paints, so the first load,
+// every save and every return to Overview all show the same truth.
+function normalize(s) {
+  if (s.total == null) s.total = s.human + s.suspect + s.bot + s.unverified;
+  return s;
+}
+function curFrom(s) { return { mode: s.mode || 'label', shadow: s.shadow !== false, tag: !!s.tag_orders, paused: !!s.paused }; }
+async function fetchSummary() {
+  try {
+    const res = await fetch('/app/api/summary', { headers: await authHeaders(), cache: 'no-store' });
+    return res.ok ? normalize(await res.json()) : null;
+  } catch (e) { return null; }
+}
+
 async function main() {
   let token;
   try {
@@ -663,26 +713,19 @@ async function main() {
   }
   let res;
   try {
-    res = await fetch('/app/api/summary', { headers: { Authorization: 'Bearer ' + token } });
+    res = await fetch('/app/api/summary', { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' });
   } catch (e) {
     showError('We couldn\'t reach ' + NAME + '. Check your connection and try again.');
     return;
   }
   if (res.status === 401) { showError(); return; }
   if (!res.ok) { showError('Something went wrong on our side. Try again in a minute.'); return; }
-  const s = await res.json();
-  if (s.total == null) s.total = s.human + s.suspect + s.bot + s.unverified;
-  let host = '';
-  try { host = new URL(s.embed_url).host; } catch (e) {}
-  const cur = { mode: s.mode || 'label', shadow: s.shadow !== false, tag: !!s.tag_orders, paused: !!s.paused };
-
-  renderHero(s, cur);
+  const s = normalize(await res.json());
+  const cur = curFrom(s);
+  state.s = s; state.cur = cur;
+  initAttention();
   renderSettings(s, cur);
-  renderStrips(s, cur);
-  const empty = s.total === 0;
-  $('bs-empty').hidden = !empty;
-  $('bs-attn').hidden = empty;
-  if (!empty) renderAttention(s, host);
+  paintAll();
 
   $('bs-loading').hidden = true;
   document.querySelector('s-page').removeAttribute('aria-busy');
