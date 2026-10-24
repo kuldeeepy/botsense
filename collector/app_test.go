@@ -290,3 +290,125 @@ func TestReloadKeepsThirtyDaysOfVerdictsAndTaggedMarks(t *testing.T) {
 		t.Fatalf("after reload want 1 tagged verdict from 5 days ago, got %+v", checkouts)
 	}
 }
+
+func TestHeadlineText(t *testing.T) {
+	cases := []struct {
+		orders, signups int
+		want            string
+	}{
+		{0, 0, "No bot orders or fake sign-ups this week."},
+		{1, 0, "BotSense is on. In the last 7 days it caught 1 bot order."},
+		{3, 5, "BotSense is on. In the last 7 days it caught 3 bot orders and 5 fake sign-ups."},
+		{0, 1, "BotSense is on. In the last 7 days it caught 1 fake sign-up."},
+		{1, 1, "BotSense is on. In the last 7 days it caught 1 bot order and 1 fake sign-up."},
+	}
+	for _, c := range cases {
+		if got := headlineFor(c.orders, c.signups); got != c.want {
+			t.Errorf("headlineFor(%d,%d) = %q, want %q", c.orders, c.signups, got, c.want)
+		}
+	}
+}
+
+func TestSummaryMerchantFields(t *testing.T) {
+	const shop = "shop1.myshopify.com"
+	now := time.Now()
+	store.mu.Lock()
+	checkouts = []checkoutLog{
+		{At: now.Add(-5 * time.Hour), Topic: "orders/create", ID: 1, Name: "#1001", Shop: shop, Verdict: "bot", Reasons: []string{"no_browser_token", "HARD:webdriver"}, Tagged: true},
+		{At: now.Add(-4 * time.Hour), Topic: "orders/create", ID: 2, Name: "#1002", Shop: shop, Verdict: "suspect", Reasons: []string{"software_gl"}, Action: "would_hold"},
+		{At: now.Add(-3 * time.Hour), Topic: "customers/create", ID: 3, Shop: shop, Verdict: "bot", Reasons: []string{"not_a_storefront_form"}},
+		{At: now.Add(-2 * time.Hour), Topic: "orders/create", ID: 4, Name: "#1003", Shop: shop, Verdict: "bot", Reasons: []string{"webdriver"}, Action: "held"},
+		{At: now.Add(-90 * time.Minute), Topic: "checkouts/create", Shop: shop, Verdict: "bot", CartToken: "never", Reasons: []string{"webdriver"}},
+		{At: now.Add(-80 * time.Minute), Topic: "checkouts/create", Shop: shop, Verdict: "bot", CartToken: "ordered", Reasons: []string{"webdriver"}},
+		{At: now.Add(-70 * time.Minute), Topic: "orders/create", ID: 5, Shop: shop, Verdict: "bot", CartToken: "ordered", Reasons: []string{"webdriver"}},
+		{At: now.Add(-60 * time.Minute), Topic: "orders/create", ID: 6, Shop: shop, Verdict: "human"},
+		{At: now, Topic: "orders/create", ID: 7, Name: "#9", Shop: "other.myshopify.com", Verdict: "bot"},
+	}
+	store.mu.Unlock()
+	s := buildSummary(shop)
+	if s.BotOrders != 3 || s.FakeSignups != 1 || s.TrafficBots != 1 {
+		t.Fatalf("counts: orders=%d signups=%d traffic=%d", s.BotOrders, s.FakeSignups, s.TrafficBots)
+	}
+	if s.Headline != "BotSense is on. In the last 7 days it caught 3 bot orders and 1 fake sign-up." {
+		t.Fatalf("headline: %q", s.Headline)
+	}
+	// Orders and sign-ups only (never raw checkouts), newest first.
+	if s.AttentionTotal != 5 || len(s.Attention) != 5 {
+		t.Fatalf("attention: %+v", s.Attention)
+	}
+	for _, a := range s.Attention {
+		if a.Kind != "order" && a.Kind != "signup" {
+			t.Fatalf("raw visit in attention list: %+v", a)
+		}
+	}
+	got := map[string]attentionItem{}
+	for _, a := range s.Attention {
+		got[idStr(a.ID)] = a
+	}
+	if a := got["1"]; a.Outcome != "tagged" || a.Did != "Tagged" || a.Reason != plainReason("webdriver") || a.Name != "#1001" {
+		t.Fatalf("strongest reason / tagged: %+v", a)
+	}
+	if a := got["2"]; a.Verdict != "suspect" || a.Outcome != "would_hold" || a.Did != "Would have been held (test mode)" {
+		t.Fatalf("test mode: %+v", a)
+	}
+	if a := got["3"]; a.Kind != "signup" || a.Name != "" || a.Outcome != "none" || a.Did != "Nothing done" {
+		t.Fatalf("sign-up: %+v", a)
+	}
+	if a := got["4"]; a.Outcome != "held" || a.Did != "Held for you to review" {
+		t.Fatalf("held: %+v", a)
+	}
+	if !s.Attention[0].At.After(s.Attention[len(s.Attention)-1].At) {
+		t.Fatal("attention not newest first")
+	}
+	if s2 := buildSummary("empty.myshopify.com"); s2.Headline != "No bot orders or fake sign-ups this week." || s2.Attention == nil || len(s2.Attention) != 0 {
+		t.Fatalf("zero state: %+v", s2)
+	}
+}
+
+func TestCaughtByDaySparkline(t *testing.T) {
+	const shop = "shop1.myshopify.com"
+	now := time.Now()
+	store.mu.Lock()
+	checkouts = []checkoutLog{
+		{At: now.Add(-50 * time.Hour), Topic: "orders/create", ID: 1, Shop: shop, Verdict: "bot"},
+		{At: now.Add(-49 * time.Hour), Topic: "customers/create", ID: 2, Shop: shop, Verdict: "bot"},
+		{At: now.Add(-time.Hour), Topic: "orders/create", ID: 3, Shop: shop, Verdict: "bot"},
+		{At: now.Add(-time.Hour), Topic: "orders/create", ID: 4, Shop: shop, Verdict: "suspect"},
+		{At: now.Add(-time.Hour), Topic: "checkouts/create", Shop: shop, Verdict: "bot"},
+		{At: now.Add(-time.Hour), Topic: "orders/create", ID: 5, Shop: "other.myshopify.com", Verdict: "bot"},
+	}
+	store.mu.Unlock()
+	if got := buildSummary(shop).CaughtByDay; got != [7]int{0, 0, 0, 0, 2, 0, 1} {
+		t.Fatalf("caught_by_day = %v", got)
+	}
+	b, _ := json.Marshal(buildSummary("none.myshopify.com"))
+	if !strings.Contains(string(b), `"caught_by_day":[0,0,0,0,0,0,0]`) {
+		t.Fatalf("zero state JSON: %s", b)
+	}
+}
+
+func TestAttentionDedupesByResource(t *testing.T) {
+	const shop = "shop1.myshopify.com"
+	now := time.Now()
+	store.mu.Lock()
+	checkouts = []checkoutLog{
+		{At: now.Add(-3 * time.Hour), Topic: "orders/create", ID: float64(11), Name: "#1001", Shop: shop, Verdict: "suspect", Reasons: []string{"software_gl"}},
+		{At: now.Add(-2 * time.Hour), Topic: "orders/updated", ID: float64(11), Name: "#1001", Shop: shop, Verdict: "bot", Reasons: []string{"HARD:webdriver"}, Tagged: true},
+		{At: now.Add(-1 * time.Hour), Topic: "orders/updated", ID: float64(11), Shop: shop, Verdict: "bot", Reasons: []string{"HARD:webdriver"}},
+		{At: now.Add(-3 * time.Hour), Topic: "customers/create", ID: float64(21), Shop: shop, Verdict: "bot"},
+		{At: now.Add(-2 * time.Hour), Topic: "customers/update", ID: float64(21), Shop: shop, Verdict: "bot"},
+		{At: now.Add(-time.Hour), Topic: "orders/create", ID: float64(12), Shop: shop, Verdict: "bot", Action: "would_hold"},
+	}
+	store.mu.Unlock()
+	s := buildSummary(shop)
+	if s.AttentionTotal != 3 || len(s.Attention) != 3 || s.BotOrders != 2 || s.FakeSignups != 1 {
+		t.Fatalf("dedupe: total=%d orders=%d signups=%d %+v", s.AttentionTotal, s.BotOrders, s.FakeSignups, s.Attention)
+	}
+	for _, a := range s.Attention {
+		if idStr(a.ID) == "11" {
+			if a.Verdict != "bot" || a.Outcome != "tagged" || a.Name != "#1001" || a.At.Before(now.Add(-70*time.Minute)) {
+				t.Fatalf("merged row: %+v", a)
+			}
+		}
+	}
+}

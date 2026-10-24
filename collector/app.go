@@ -417,6 +417,89 @@ type summary struct {
 	Shadow       bool           `json:"shadow"`
 	ProbeRunning bool           `json:"probe_running"` // false = no session from this shop's script in 24h
 	Decisions    []decisionItem `json:"decisions"`     // recent shadow/live prevention decisions, newest first, max 10
+	// Merchant-first fields (same 7-day window). Only orders and sign-ups, never raw visits.
+	Headline       string          `json:"headline"`        // one plain sentence for the top of the page
+	BotOrders      int             `json:"bot_orders"`      // orders/* scored bot
+	FakeSignups    int             `json:"fake_signups"`    // customers/* scored bot
+	Attention      []attentionItem `json:"attention"`       // orders and sign-ups scored bot or suspect, newest first, max attentionMax
+	AttentionTotal int             `json:"attention_total"` // before the cap
+	TrafficBots    int             `json:"traffic_bots"`    // bot/suspect checkouts that never became an order
+	CaughtByDay    [7]int          `json:"caught_by_day"`   // bot orders + fake sign-ups per rolling 24h, oldest first, zero filled
+}
+
+const attentionMax = 25
+
+// attentionItem is one order or sign-up the merchant may want to look at.
+type attentionItem struct {
+	At      time.Time `json:"at"`
+	Kind    string    `json:"kind"` // "order" | "signup"
+	ID      any       `json:"id,omitempty"`
+	Name    string    `json:"name,omitempty"` // order number like "#1042"; empty for sign-ups (no personal data is returned)
+	Verdict string    `json:"verdict"`        // "bot" | "suspect"
+	Reason  string    `json:"reason"`         // the strongest plain reason, one sentence
+	Outcome string    `json:"outcome"`        // tagged | held | would_hold | hold_failed | none
+	Did     string    `json:"did"`            // plain-words outcome
+}
+
+// outcomeFor says what BotSense did about an order or sign-up, in code and in plain words.
+func outcomeFor(c checkoutLog) (string, string) {
+	switch c.Action {
+	case "held":
+		return "held", "Held for you to review"
+	case "would_hold", "would_block":
+		return "would_hold", "Would have been held (test mode)"
+	case "hold_failed":
+		return "hold_failed", "Could not be held"
+	}
+	if c.Tagged {
+		return "tagged", "Tagged"
+	}
+	return "none", "Nothing done"
+}
+
+func outcomeRank(o string) int {
+	switch o {
+	case "held":
+		return 4
+	case "would_hold":
+		return 3
+	case "tagged":
+		return 2
+	}
+	return 1
+}
+
+// mergeAttention combines two entries for the same resource: worst verdict, most advanced outcome, latest time.
+func mergeAttention(a, b attentionItem) attentionItem {
+	m := a
+	if b.Verdict == "bot" && a.Verdict != "bot" {
+		m.Verdict, m.Reason = b.Verdict, b.Reason
+	}
+	if outcomeRank(b.Outcome) > outcomeRank(a.Outcome) {
+		m.Outcome, m.Did = b.Outcome, b.Did
+	}
+	if b.At.After(a.At) {
+		m.At = b.At
+	}
+	if m.Name == "" {
+		m.Name = b.Name
+	}
+	return m
+}
+
+// headlineFor builds the one-sentence answer to "is it working and what did it catch".
+func headlineFor(orders, signups int) string {
+	if orders == 0 && signups == 0 {
+		return "No bot orders or fake sign-ups this week."
+	}
+	var parts []string
+	if orders > 0 {
+		parts = append(parts, fmt.Sprintf("%d bot %s", orders, map[bool]string{true: "order", false: "orders"}[orders == 1]))
+	}
+	if signups > 0 {
+		parts = append(parts, fmt.Sprintf("%d fake %s", signups, map[bool]string{true: "sign-up", false: "sign-ups"}[signups == 1]))
+	}
+	return "BotSense is on. In the last 7 days it caught " + strings.Join(parts, " and ") + "."
 }
 
 type decisionItem struct {
@@ -446,6 +529,13 @@ func buildSummary(shop string) summary {
 	store.mu.Lock()
 	logs := append([]checkoutLog(nil), checkouts...)
 	store.mu.Unlock()
+	ordered := map[string]bool{} // cart tokens that became orders
+	for _, c := range logs {
+		if c.Shop == shop && strings.HasPrefix(c.Topic, "orders/") && c.CartToken != "" {
+			ordered[c.CartToken] = true
+		}
+	}
+	attnIdx := map[string]int{}
 	for _, c := range logs {
 		if c.Shop != shop || c.At.Before(cut) {
 			continue
@@ -479,8 +569,44 @@ func buildSummary(shop string) summary {
 			out.Decisions = append(out.Decisions, decisionItem{At: c.At, Action: c.Action, Name: c.Name, Reason: why})
 		}
 		if c.Verdict == "bot" || c.Verdict == "suspect" {
-			if strings.HasPrefix(c.Topic, "customers/") {
+			isOrder, isSignup := strings.HasPrefix(c.Topic, "orders/"), strings.HasPrefix(c.Topic, "customers/")
+			if isSignup {
 				out.BotSignups++
+			}
+			if strings.HasPrefix(c.Topic, "checkouts/") && !(c.CartToken != "" && ordered[c.CartToken]) {
+				out.TrafficBots++
+			}
+			if isOrder || isSignup {
+				why := ""
+				for _, rs := range c.Reasons {
+					if strongReason(rs) {
+						why = plainReason(rs)
+						break
+					}
+				}
+				if why == "" && len(c.Reasons) > 0 {
+					why = plainReason(c.Reasons[0])
+				}
+				if why == "" {
+					why = "Something about this did not look like a normal shopper"
+				}
+				kind := "order"
+				if isSignup {
+					kind = "signup"
+				}
+				oc, did := outcomeFor(c)
+				it := attentionItem{At: c.At, Kind: kind, ID: c.ID, Name: c.Name, Verdict: c.Verdict, Reason: why, Outcome: oc, Did: did}
+				// One row per order / customer: Shopify can deliver several webhooks for the same resource.
+				key := kind + ":" + idStr(c.ID)
+				if c.ID == nil || idStr(c.ID) == "" {
+					key = fmt.Sprintf("%s:anon%d", kind, len(out.Attention))
+				}
+				if i, ok := attnIdx[key]; ok {
+					out.Attention[i] = mergeAttention(out.Attention[i], it)
+				} else {
+					attnIdx[key] = len(out.Attention)
+					out.Attention = append(out.Attention, it)
+				}
 			}
 			sentences := make([]string, 0, len(c.Reasons))
 			for _, rs := range c.Reasons {
@@ -493,6 +619,30 @@ func buildSummary(shop string) summary {
 	}
 	out.Total = out.Human + out.Suspect + out.Bot + out.Unverified
 	out.FlaggedTotal = len(out.Flagged)
+	out.AttentionTotal = len(out.Attention)
+	for _, a := range out.Attention {
+		if a.Verdict != "bot" {
+			continue
+		}
+		if a.Kind == "order" {
+			out.BotOrders++
+		} else {
+			out.FakeSignups++
+		}
+		if d := int(now.Sub(a.At) / (24 * time.Hour)); d >= 0 && d < 7 {
+			out.CaughtByDay[6-d]++
+		}
+	}
+	out.Headline = headlineFor(out.BotOrders, out.FakeSignups)
+	for i, j := 0, len(out.Attention)-1; i < j; i, j = i+1, j-1 {
+		out.Attention[i], out.Attention[j] = out.Attention[j], out.Attention[i]
+	}
+	if len(out.Attention) > attentionMax {
+		out.Attention = out.Attention[:attentionMax]
+	}
+	if out.Attention == nil {
+		out.Attention = []attentionItem{}
+	}
 	for r, n := range reasonN {
 		out.TopReasons = append(out.TopReasons, reasonCount{r, n})
 	}
