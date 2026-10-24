@@ -82,7 +82,8 @@ func main() {
 		log.Fatal(err)
 	}
 	store.log = f
-	loadShops(dataDir) // before reload: probe health is only restored for installed shops
+	loadShops(dataDir)                                              // before reload: probe health is only restored for installed shops
+	go func() { time.Sleep(20 * time.Second); syncAllShopMeta() }() // after the listeners are up
 	store.reload(filepath.Join(dataDir, "sessions.jsonl"))
 	go store.janitor()
 	go refreshLists()
