@@ -293,18 +293,27 @@ func TestReloadKeepsThirtyDaysOfVerdictsAndTaggedMarks(t *testing.T) {
 
 func TestHeadlineText(t *testing.T) {
 	cases := []struct {
-		orders, signups int
-		want            string
+		name                       string
+		orders, signups, held      int
+		mode                       string
+		shadow, tagging, paused    bool
+		wantHead, wantSupportParts string
 	}{
-		{0, 0, "No bot orders or fake sign-ups this week."},
-		{1, 0, "BotSense is on. In the last 7 days it caught 1 bot order."},
-		{3, 5, "BotSense is on. In the last 7 days it caught 3 bot orders and 5 fake sign-ups."},
-		{0, 1, "BotSense is on. In the last 7 days it caught 1 fake sign-up."},
-		{1, 1, "BotSense is on. In the last 7 days it caught 1 bot order and 1 fake sign-up."},
+		{"zero", 0, 0, 0, modeLabel, true, true, false, "No bot orders this week", "BotSense is checking every visit. Nothing needs your attention."},
+		{"zero with signups", 0, 1, 0, modeLabel, true, true, false, "No bot orders this week", "It flagged 1 fake sign-up."},
+		{"label singular", 1, 0, 0, modeLabel, true, true, false, "1 bot order flagged this week", "Each one is tagged in your orders so you can decide what to do."},
+		{"label plural with signups", 4, 2, 0, modeLabel, true, true, false, "4 bot orders flagged this week", "BotSense also flagged 2 fake sign-ups."},
+		{"label tagging off", 3, 0, 0, modeLabel, true, false, false, "3 bot orders flagged this week", "Each one is listed below so you can decide what to do."},
+		{"hold live", 4, 0, 1, modeHold, false, true, false, "4 bot orders flagged, 1 held for you", "Held orders wait in your fulfillment queue until you release them."},
+		{"hold live nothing held", 4, 0, 0, modeHold, false, true, false, "4 bot orders flagged this week", "Held orders wait in your fulfillment queue"},
+		{"block live", 2, 0, 0, modeBlock, false, true, false, "2 bot orders flagged this week", "Held orders wait"},
+		{"hold test mode", 4, 0, 0, modeHold, true, true, false, "4 bot orders flagged this week", "Preview mode is on: BotSense shows what it would hold or block, without doing it."},
+		{"paused", 4, 2, 1, modeHold, false, true, true, "BotSense is paused", "Nothing is being checked or changed."},
 	}
 	for _, c := range cases {
-		if got := headlineFor(c.orders, c.signups); got != c.want {
-			t.Errorf("headlineFor(%d,%d) = %q, want %q", c.orders, c.signups, got, c.want)
+		h, sup := headlineFor(c.orders, c.signups, c.mode, c.shadow, c.tagging, c.paused, c.held)
+		if h != c.wantHead || !strings.Contains(sup, c.wantSupportParts) {
+			t.Errorf("%s: got %q / %q", c.name, h, sup)
 		}
 	}
 }
@@ -329,7 +338,7 @@ func TestSummaryMerchantFields(t *testing.T) {
 	if s.BotOrders != 3 || s.FakeSignups != 1 || s.TrafficBots != 1 {
 		t.Fatalf("counts: orders=%d signups=%d traffic=%d", s.BotOrders, s.FakeSignups, s.TrafficBots)
 	}
-	if s.Headline != "BotSense is on. In the last 7 days it caught 3 bot orders and 1 fake sign-up." {
+	if s.Headline != "3 bot orders flagged this week" || !strings.Contains(s.Support, "1 fake sign-up") {
 		t.Fatalf("headline: %q", s.Headline)
 	}
 	// Orders and sign-ups only (never raw checkouts), newest first.
@@ -348,19 +357,19 @@ func TestSummaryMerchantFields(t *testing.T) {
 	if a := got["1"]; a.Outcome != "tagged" || a.Did != "Tagged" || a.Reason != plainReason("webdriver") || a.Name != "#1001" {
 		t.Fatalf("strongest reason / tagged: %+v", a)
 	}
-	if a := got["2"]; a.Verdict != "suspect" || a.Outcome != "would_hold" || a.Did != "Would have been held (test mode)" {
+	if a := got["2"]; a.Verdict != "suspect" || a.Outcome != "would_hold" || a.Did != "Would hold (preview)" {
 		t.Fatalf("test mode: %+v", a)
 	}
-	if a := got["3"]; a.Kind != "signup" || a.Name != "" || a.Outcome != "none" || a.Did != "Nothing done" {
+	if a := got["3"]; a.Kind != "signup" || a.Name != "" || a.Outcome != "none" || a.Did != "No action" {
 		t.Fatalf("sign-up: %+v", a)
 	}
-	if a := got["4"]; a.Outcome != "held" || a.Did != "Held for you to review" {
+	if a := got["4"]; a.Outcome != "held" || a.Did != "Held for review" {
 		t.Fatalf("held: %+v", a)
 	}
 	if !s.Attention[0].At.After(s.Attention[len(s.Attention)-1].At) {
 		t.Fatal("attention not newest first")
 	}
-	if s2 := buildSummary("empty.myshopify.com"); s2.Headline != "No bot orders or fake sign-ups this week." || s2.Attention == nil || len(s2.Attention) != 0 {
+	if s2 := buildSummary("empty.myshopify.com"); s2.Headline != "No bot orders this week" || s2.Attention == nil || len(s2.Attention) != 0 {
 		t.Fatalf("zero state: %+v", s2)
 	}
 }

@@ -37,6 +37,9 @@ type shopRec struct {
 	// Only effectiveMode/shadowOn may be used to decide anything: they apply the plan check.
 	Mode   string `json:"mode,omitempty"`
 	Shadow *bool  `json:"shadow,omitempty"`
+	// Paused is the merchant's kill switch, free on every plan. While set, nothing for this shop is
+	// checked, logged, tagged, held or blocked. Mode/Shadow/TagOrders are kept as they were.
+	Paused bool `json:"paused,omitempty"`
 	// Expiring offline tokens (required by Shopify): access token lasts 1h, refresh token 90 days.
 	Refresh        string `json:"refresh,omitempty"` // encrypted like Token
 	Expires        int64  `json:"expires,omitempty"` // unix seconds; 0 = legacy non-expiring token
@@ -102,6 +105,39 @@ func shopSetTagOrders(shop string, on bool) {
 	r.TagOrders = on
 	saveShopsLocked()
 	shopsDB.mu.Unlock()
+}
+
+// shopPaused reports the merchant kill switch. Unknown shops are never paused.
+func shopPaused(shop string) bool {
+	r := shopGet(strings.ToLower(shop))
+	if r == nil {
+		r = shopGet(shop)
+	}
+	return r != nil && r.Paused
+}
+
+func shopSetPaused(shop string, on bool) {
+	shopsDB.mu.Lock()
+	r := shopsDB.m[shop]
+	if r == nil {
+		r = &shopRec{TagOrders: true}
+		shopsDB.m[shop] = r
+	}
+	r.Paused = on
+	saveShopsLocked()
+	shopsDB.mu.Unlock()
+}
+
+// sessionPaused is true when the session belongs to a paused shop.
+func sessionPaused(sid string) bool {
+	s := store.get(sid)
+	if s == nil {
+		return false
+	}
+	store.mu.Lock()
+	shop := s.Shop
+	store.mu.Unlock()
+	return shopPaused(shop)
 }
 
 func shopDeleteLocked(shop string) {
@@ -418,12 +454,16 @@ type summary struct {
 	ProbeRunning bool           `json:"probe_running"` // false = no session from this shop's script in 24h
 	Decisions    []decisionItem `json:"decisions"`     // recent shadow/live prevention decisions, newest first, max 10
 	// Merchant-first fields (same 7-day window). Only orders and sign-ups, never raw visits.
-	Headline       string          `json:"headline"`        // one plain sentence for the top of the page
+	Headline       string          `json:"headline"`        // short bold headline for the top of the page
+	Support        string          `json:"support"`         // one supporting line under the headline
+	Paused         bool            `json:"paused"`          // merchant kill switch
 	BotOrders      int             `json:"bot_orders"`      // orders/* scored bot
 	FakeSignups    int             `json:"fake_signups"`    // customers/* scored bot
 	Attention      []attentionItem `json:"attention"`       // orders and sign-ups scored bot or suspect, newest first, max attentionMax
 	AttentionTotal int             `json:"attention_total"` // before the cap
 	TrafficBots    int             `json:"traffic_bots"`    // bot/suspect checkouts that never became an order
+	PrevBotOrders   int            `json:"prev_bot_orders"`   // same count for the 7 days before this window
+	PrevFakeSignups int            `json:"prev_fake_signups"` // same, for fake sign-ups
 	CaughtByDay    [7]int          `json:"caught_by_day"`   // bot orders + fake sign-ups per rolling 24h, oldest first, zero filled
 }
 
@@ -445,16 +485,16 @@ type attentionItem struct {
 func outcomeFor(c checkoutLog) (string, string) {
 	switch c.Action {
 	case "held":
-		return "held", "Held for you to review"
+		return "held", "Held for review"
 	case "would_hold", "would_block":
-		return "would_hold", "Would have been held (test mode)"
+		return "would_hold", "Would hold (preview)"
 	case "hold_failed":
-		return "hold_failed", "Could not be held"
+		return "hold_failed", "Could not hold"
 	}
 	if c.Tagged {
 		return "tagged", "Tagged"
 	}
-	return "none", "Nothing done"
+	return "none", "No action"
 }
 
 func outcomeRank(o string) int {
@@ -487,19 +527,43 @@ func mergeAttention(a, b attentionItem) attentionItem {
 	return m
 }
 
-// headlineFor builds the one-sentence answer to "is it working and what did it catch".
-func headlineFor(orders, signups int) string {
-	if orders == 0 && signups == 0 {
-		return "No bot orders or fake sign-ups this week."
+// headlineFor builds the short headline and the supporting line for the top of the app home.
+// mode is the plan-effective saved mode, shadow means test mode, held counts orders actually held.
+func headlineFor(orders, signups int, mode string, shadow, tagging, paused bool, held int) (string, string) {
+	if paused {
+		return "BotSense is paused", "Nothing is being checked or changed."
 	}
-	var parts []string
-	if orders > 0 {
-		parts = append(parts, fmt.Sprintf("%d bot %s", orders, map[bool]string{true: "order", false: "orders"}[orders == 1]))
+	signupNote := func(prefix string) string {
+		if signups == 0 {
+			return ""
+		}
+		return prefix + fmt.Sprintf("%d fake %s.", signups, map[bool]string{true: "sign-up", false: "sign-ups"}[signups == 1])
 	}
-	if signups > 0 {
-		parts = append(parts, fmt.Sprintf("%d fake %s", signups, map[bool]string{true: "sign-up", false: "sign-ups"}[signups == 1]))
+	if orders == 0 {
+		if signups > 0 {
+			return "No bot orders this week", "BotSense is checking every visit." + signupNote(" It flagged ")
+		}
+		return "No bot orders this week", "BotSense is checking every visit. Nothing needs your attention."
 	}
-	return "BotSense is on. In the last 7 days it caught " + strings.Join(parts, " and ") + "."
+	noun := map[bool]string{true: "order", false: "orders"}[orders == 1]
+	head := fmt.Sprintf("%d bot %s flagged this week", orders, noun)
+	var support string
+	switch {
+	case mode != modeHold && mode != modeBlock:
+		if tagging {
+			support = "Each one is tagged in your orders so you can decide what to do."
+		} else {
+			support = "Each one is listed below so you can decide what to do."
+		}
+	case shadow:
+		support = "Preview mode is on: BotSense shows what it would hold or block, without doing it."
+	default:
+		if held > 0 {
+			head = fmt.Sprintf("%d bot %s flagged, %d held for you", orders, noun, held)
+		}
+		support = "Held orders wait in your fulfillment queue until you release them."
+	}
+	return head, support + signupNote(" BotSense also flagged ")
 }
 
 type decisionItem struct {
@@ -633,7 +697,38 @@ func buildSummary(shop string) summary {
 			out.CaughtByDay[6-d]++
 		}
 	}
-	out.Headline = headlineFor(out.BotOrders, out.FakeSignups)
+	held := 0
+	for _, a := range out.Attention {
+		if a.Kind == "order" && a.Outcome == "held" {
+			held++
+		}
+	}
+	// Previous 7 days (days 8 to 14 back), counted like the current window: bot verdicts only, one per order or customer.
+	prevSeen := map[string]bool{}
+	for _, c := range logs {
+		if c.Shop != shop || c.Verdict != "bot" || c.At.After(cut) || c.At.Before(cut.Add(-7*24*time.Hour)) {
+			continue
+		}
+		kind := ""
+		switch {
+		case strings.HasPrefix(c.Topic, "orders/"):
+			kind = "order"
+		case strings.HasPrefix(c.Topic, "customers/"):
+			kind = "signup"
+		default:
+			continue
+		}
+		if k := kind + ":" + idStr(c.ID); c.ID == nil || !prevSeen[k] {
+			prevSeen[kind+":"+idStr(c.ID)] = true
+			if kind == "order" {
+				out.PrevBotOrders++
+			} else {
+				out.PrevFakeSignups++
+			}
+		}
+	}
+	out.Paused = shopPaused(shop)
+	out.Headline, out.Support = headlineFor(out.BotOrders, out.FakeSignups, out.Mode, out.Shadow, out.TagOrders, out.Paused, held)
 	for i, j := 0, len(out.Attention)-1; i < j; i, j = i+1, j-1 {
 		out.Attention[i], out.Attention[j] = out.Attention[j], out.Attention[i]
 	}
@@ -811,6 +906,7 @@ func handleAppSettings(w http.ResponseWriter, r *http.Request) {
 		TagOrders *bool   `json:"tag_orders"`
 		Mode      *string `json:"mode"`
 		Shadow    *bool   `json:"shadow"`
+		Paused    *bool   `json:"paused"`
 	}
 	if json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&in) != nil {
 		http.Error(w, "", 400)
@@ -818,6 +914,11 @@ func handleAppSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Mode != nil && !validMode(*in.Mode) {
 		jsonError(w, 400, "Unknown mode.")
+		return
+	}
+	// While paused the saved mode and preview setting are frozen: only unpausing (or tagging) may change anything.
+	if (in.Mode != nil || in.Shadow != nil) && shopPaused(shop) && (in.Paused == nil || *in.Paused) {
+		jsonError(w, 409, "BotSense is paused. Turn it back on to change these settings.")
 		return
 	}
 	// Never trust the browser: acting on shoppers (hold/block, or leaving shadow mode) is Pro, checked here.
@@ -829,6 +930,10 @@ func handleAppSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.TagOrders != nil {
 		shopSetTagOrders(shop, *in.TagOrders)
+	}
+	if in.Paused != nil { // the kill switch is never plan-gated, in either direction
+		shopSetPaused(shop, *in.Paused)
+		goAsync(func() { syncShopMeta(shop, "") })
 	}
 	if in.Mode != nil || in.Shadow != nil {
 		shopSetPrevention(shop, in.Mode, in.Shadow)
@@ -848,7 +953,7 @@ func currentSettings(shop string) map[string]any {
 	if r := shopGet(shop); r != nil {
 		tag = r.TagOrders
 	}
-	return map[string]any{"tag_orders": tag, "mode": effectiveMode(shop), "shadow": shadowOn(shop)}
+	return map[string]any{"tag_orders": tag, "mode": modeForPlan(shop, activePlanFn(shop)), "shadow": shadowOn(shop), "paused": shopPaused(shop)}
 }
 
 // handleAppHome serves the static App Bridge page. Shopify passes id_token as a query param on the

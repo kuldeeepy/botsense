@@ -175,6 +175,10 @@ func handleStart(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct{ Shop, Path, VID string }
 	json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&in)
+	if shopPaused(clip(in.Shop, 100)) { // kill switch: no session, nothing recorded; the probe stops itself
+		writeJSON(w, map[string]any{"paused": true})
+		return
+	}
 	fc := connFrom(r)
 	s := &Session{
 		SID: randHex(12), VID: clip(in.VID, 40), Shop: clip(in.Shop, 100), Path: clip(in.Path, 200),
@@ -203,7 +207,7 @@ func handlePing(w http.ResponseWriter, r *http.Request) {
 	sid := r.URL.Query().Get("sid")
 	i, _ := strconv.Atoi(r.URL.Query().Get("i"))
 	s := store.get(sid)
-	if s == nil || i < 0 || i > 20 {
+	if s == nil || i < 0 || i > 20 || sessionPaused(sid) {
 		w.WriteHeader(204)
 		return
 	}
@@ -245,6 +249,10 @@ func handleCollect(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "", 404)
 		return
 	}
+	if sessionPaused(in.SID) {
+		writeJSON(w, map[string]any{"paused": true})
+		return
+	}
 	store.mu.Lock()
 	oldJS, oldPow, oldCh, oldCol := s.JS, s.PowOK, s.ChallengeState, s.Collected
 	s.JS, s.Collected = sanitizeJS(in.JS), true
@@ -280,7 +288,7 @@ func handleBehavior(w http.ResponseWriter, r *http.Request) {
 		B   map[string]any `json:"b"`
 	}
 	if json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&in) == nil {
-		if s := store.get(in.SID); s != nil {
+		if s := store.get(in.SID); s != nil && !sessionPaused(in.SID) {
 			nb := sanitizeBehavior(in.B)
 			store.mu.Lock()
 			same := reflect.DeepEqual(s.Behavior, nb)
@@ -327,7 +335,7 @@ func linkedSession(shop, cartToken string, variants []string) *Session {
 
 func handleBuyNow(w http.ResponseWriter, r *http.Request) {
 	var in struct{ SID, VID, Variant string }
-	if json.NewDecoder(io.LimitReader(r.Body, 2<<10)).Decode(&in) == nil && (store.get(in.SID) != nil || in.VID != "") {
+	if json.NewDecoder(io.LimitReader(r.Body, 2<<10)).Decode(&in) == nil && (store.get(in.SID) != nil || in.VID != "") && !sessionPaused(in.SID) {
 		store.mu.Lock()
 		// Early clicks (before the probe started) only know the visitor; use their latest page session.
 		if in.SID == "" {
@@ -469,6 +477,14 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
 	if !hmac.Equal([]byte(base64.StdEncoding.EncodeToString(mac.Sum(nil))), []byte(r.Header.Get("X-Shopify-Hmac-Sha256"))) {
 		http.Error(w, "", 401)
 		return
+	}
+	// Merchant kill switch: a paused shop's checkout, order and customer webhooks are acknowledged and dropped
+	// (no verdict, log, tag, hold or block). Compliance and lifecycle webhooks use their own handlers.
+	if t := r.Header.Get("X-Shopify-Topic"); strings.HasPrefix(t, "checkouts/") || strings.HasPrefix(t, "orders/") || strings.HasPrefix(t, "customers/") {
+		if shopPaused(r.Header.Get("X-Shopify-Shop-Domain")) {
+			w.WriteHeader(200)
+			return
+		}
 	}
 	if webhookSeen(r.Header.Get("X-Shopify-Webhook-Id")) { // Shopify redelivers; replays must not re-judge or re-tag
 		w.WriteHeader(200)
