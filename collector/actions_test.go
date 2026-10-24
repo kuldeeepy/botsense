@@ -528,6 +528,31 @@ func TestSyncCreatesAndDeletesValidation(t *testing.T) {
 	}
 }
 
+func TestSyncAllShopMetaRepublishesAfterRestart(t *testing.T) {
+	setup(t, "pro")
+	live, label := "live.myshopify.com", "label.myshopify.com"
+	addShop(live, shopRec{TagOrders: true, Mode: modeBlock, Shadow: fbool(false)})
+	addShop(label, shopRec{TagOrders: true}) // never switched prevention on: left alone
+	touched := map[string]int{}
+	var created int
+	adminGQL = func(shop, _, q string, vars map[string]any) (map[string]any, error) {
+		touched[shop]++
+		switch {
+		case strings.Contains(q, "shop { id }"):
+			return map[string]any{"shop": map[string]any{"id": "gid://shopify/Shop/1"}}, nil
+		case strings.Contains(q, "validations(first"):
+			return map[string]any{"validations": map[string]any{"nodes": []any{}}}, nil
+		case strings.Contains(q, "validationCreate"):
+			created++
+		}
+		return map[string]any{}, nil
+	}
+	syncAllShopMeta()
+	if created != 1 || touched[live] == 0 || touched[label] != 0 {
+		t.Fatalf("created=%d touched=%v", created, touched)
+	}
+}
+
 func TestSyncFailsOpenOnAPIError(t *testing.T) {
 	setup(t, "pro")
 	shop := "err.myshopify.com"

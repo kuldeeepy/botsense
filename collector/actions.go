@@ -631,6 +631,22 @@ func reconcileLiveBlock() {
 	}
 }
 
+// syncAllShopMeta re-publishes the mode metafield and the checkout validation of every shop that has prevention
+// switched on. Run at start so a restart or deploy never leaves Shopify out of step with the saved settings.
+func syncAllShopMeta() {
+	var shops []string
+	shopsDB.mu.Lock()
+	for s, r := range shopsDB.m {
+		if r.Mode == modeHold || r.Mode == modeBlock {
+			shops = append(shops, s)
+		}
+	}
+	shopsDB.mu.Unlock()
+	for _, s := range shops {
+		syncShopMeta(s, "")
+	}
+}
+
 // downgradeIfNotPro resets saved prevention settings (so a later re-subscribe starts in shadow again) and re-syncs.
 func downgradeIfNotPro(shop string) {
 	if activePlanFn(shop) != "pro" {
